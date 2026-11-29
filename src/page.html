@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a vector editor works: an interactive guide</title>
+<style>
+:root {
+  --ink: #1d1f23; --muted: #5b616d; --line: #e3e5ea; --bg: #fbfbfc; --paper: #ffffff;
+  --blue: #3a6fd8; --green: #24b062; --body: #cdcfd3; --warn: #a15c00;
+  --serif: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { font: 17px/1.62 var(--serif); }
+.layout { display: grid; grid-template-columns: minmax(340px, 600px) minmax(0, 1fr); min-height: 100vh; }
+#guide { padding: 40px 40px 120px; border-right: 1px solid var(--line); background: var(--paper); }
+#stage { position: sticky; top: 0; height: 100vh; overflow: hidden; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  #stage { order: -1; height: 56vh; z-index: 2; border-bottom: 1px solid var(--line); }
+  #guide { padding: 24px 20px 100px; border-right: 0; }
+}
+header h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+header p { color: var(--muted); margin: 0 0 12px; }
+.meta { font: 14px var(--sans); color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+#toc { list-style: none; padding: 0; margin: 24px 0 8px; font: 14px/1.4 var(--sans); counter-reset: toc; columns: 2; column-gap: 20px; }
+#toc li { break-inside: avoid; padding: 2px 0; }
+#toc button { font: inherit; background: none; border: 0; padding: 0; color: var(--ink); cursor: pointer; text-align: left; }
+#toc button:disabled { color: #b4b8c0; cursor: default; }
+#toc li.current button { color: var(--blue); font-weight: 600; }
+#toc .n { display: inline-block; width: 1.7em; color: var(--muted); font-variant-numeric: tabular-nums; }
+section { padding-top: 28px; margin-top: 28px; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
+@media (max-width: 900px) { section { scroll-margin-top: calc(56vh + 12px); } }
+section h2 { font-size: 23px; line-height: 1.25; margin: 0 0 12px; }
+section h2 .n { color: var(--muted); font-weight: 400; margin-right: 6px; font-variant-numeric: tabular-nums; }
+section h3 { font: 600 14px/1.4 var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 6px; }
+p { margin: 0 0 14px; max-width: 64ch; }
+code, kbd { font: 0.84em var(--mono); background: #f1f2f5; border-radius: 4px; padding: 1px 5px; }
+kbd { border: 1px solid #d9dce2; border-bottom-width: 2px; background: #fff; }
+pre.src .c { color: #636c76; font-style: italic; } pre.src .k { color: #b42318; } pre.src .s { color: #0b6e3d; }
+pre.src .n { color: #0550ae; } pre.src .t { color: #7a3eb1; } pre.src .f { color: #8a4b08; }
+pre { font: 12.5px/1.55 var(--mono); background: #f6f7f9; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; margin: 0 0 16px; tab-size: 2; }
+.unlock { border-left: 3px solid var(--blue); background: #f3f6fd; padding: 12px 16px; margin: 18px 0 8px; border-radius: 0 6px 6px 0; font: 15px/1.55 var(--sans); }
+.unlock p { margin: 0 0 8px; }
+.unlock .k { font-weight: 600; color: var(--blue); }
+.unlock button { font: 13px var(--sans); }
+.ceiling { border-left: 3px solid #e0b25c; background: #fdf8ee; padding: 10px 16px; margin: 14px 0; border-radius: 0 6px 6px 0; font: 14.5px/1.55 var(--sans); color: #4a3b1c; }
+.flow { font: 14px/1.5 var(--sans); background: #f6f7f9; border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin: 0 0 16px; }
+.flow b { color: var(--blue); font-weight: 600; }
+table { border-collapse: collapse; font: 14px/1.45 var(--sans); margin: 0 0 16px; width: 100%; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+button.btn { font: 14px var(--sans); border: 1px solid #cfd3da; background: #fff; color: var(--ink); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button.btn:hover { border-color: #9aa1ad; }
+button.btn[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; padding: 9px 16px; font-weight: 600; }
+button.primary:hover { background: #2d5cbc; }
+#next { margin-top: 26px; }
+input[type=range] { vertical-align: middle; }
+.slider { font: 14px var(--sans); display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+figure { margin: 0 0 16px; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { font: 13px var(--sans); color: var(--muted); margin-top: 6px; }
+ul.plain { padding-left: 20px; margin: 0 0 14px; max-width: 64ch; }
+ul.plain li { margin-bottom: 4px; }
+
+/* stage */
+#canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; background: var(--bg); }
+#toolbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font: 13px var(--sans); pointer-events: none; }
+#toolbar > * { pointer-events: auto; }
+#toolbar button, #toolbar label { font: 13px var(--sans); background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; padding: 5px 9px; cursor: pointer; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.04); display: inline-flex; gap: 6px; align-items: center; }
+#toolbar button:disabled { color: #b4b8c0; cursor: default; }
+#toolbar button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+#toolbar button[aria-pressed="true"] kbd { background: #33363c; color: #ddd; border-color: #555; }
+#toolbar kbd { font-size: 11px; padding: 0 4px; }
+#toolbar label { cursor: default; }
+#status { position: absolute; left: 12px; bottom: 12px; font: 12px var(--mono); color: var(--muted); background: rgba(251,251,252,.9); padding: 3px 6px; border-radius: 4px; pointer-events: none; max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#inspector { position: absolute; right: 12px; bottom: 12px; max-width: min(380px, 60%); font: 12px var(--sans); background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+#inspector summary { padding: 6px 10px; cursor: pointer; }
+#inspector pre { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; max-height: 42vh; overflow: auto; font-size: 11px; }
+@media (max-width: 900px) { #inspector { bottom: 40px; } #inspector pre { max-height: 30vh; } }
+#banner { position: absolute; z-index: 1; top: 52px; left: 50%; transform: translateX(-50%); font: 13px var(--sans); background: #fff4dc; border: 1px solid #ecd39b; color: #5b4310; padding: 6px 10px; border-radius: 6px; display: flex; gap: 10px; align-items: center; width: max-content; max-width: calc(100% - 24px); }
+@media (max-width: 900px) { #banner { top: auto; bottom: 76px; } }
+#banner button { font: 12px var(--sans); }
+svg text { font: 11px var(--sans); fill: #4b515c; }
+svg text.empty { font: 15px var(--serif); fill: #8a8f98; text-anchor: middle; }
+</style>
+</head>
+<body>
+<main class="layout">
+<article id="guide">
+  <header>
+    <h1>How a vector editor works</h1>
+    <p>An interactive guide to the ideas behind tools like the one in your clip. Each chapter adds one concept to the editor beside (or, on a phone, above) this text, and the editor gains the ability that concept makes possible.</p>
+    <div class="meta">
+      <span id="progress"></span>
+      <button class="linkish" id="unlockAll">Unlock everything</button>
+      <button class="linkish" id="restart">Start over</button>
+    </div>
+  </header>
+  <ol id="toc"></ol>
+
+  <section data-ch="0" data-title="What we're building">
+    <h2><span class="n">0</span>What we're building</h2>
+    <p>The clip shows a <em>centerline</em> (or skeleton) stroke editor, the kind type designers use. Someone drags out a circle, gives it a thickness, reshapes the curve until it's squarish, stretches it tall, then makes the stroke thinner at the top and bottom. The result is a "0" from a serif typeface. A preview toggle then shows it filled solid black.</p>
+    <p>That looks like a dozen features, but each one is a small piece built on a few shared ideas. Every editor like this, from Figma and Illustrator down to this page, runs the same loop:</p>
+    <p class="flow"><b>input event</b> → <b>hit test</b> (what's under the pointer?) → <b>tool</b> decides what that means → <b>document</b> changes → <b>render</b> the document again → wait for the next event</p>
+    <p>The editor starts empty. It has an event loop and a blank SVG, and nothing else. Every chapter adds one concept and shows you what that concept makes possible. Each chapter has a <strong>Compare without this</strong> button that turns its concept back off, so you can see the difference.</p>
+    <p>The code in each chapter is the editor's real TypeScript source: the same file that is compiled into the editor running beside you. You'll see calls like <code>on(F.drag)</code> in it: that means "has the chapter on dragging been unlocked yet?". It exists only so this guide can switch features on one by one. A real editor wouldn't have it.</p>
+    <div class="unlock"><p><span class="k">Right now:</span> an empty canvas. There's nothing to draw, because there is no document yet.</p></div>
+  </section>
+
+  <section data-ch="1" data-title="The document is data">
+    <h2><span class="n">1</span>The document is data</h2>
+    <p>The most important decision in an editor: <strong>what you edit is plain data, not pixels or the page's HTML elements (the DOM).</strong> Our whole document is a list of shapes, and a shape is a closed list of <em>nodes</em>. Each node has a position, two handles (stored as offsets from the node), and a stroke width on each side.</p>
+    <p>Almost everything in an editor is a 2D position or a movement, so the code first gives those names. A <code>Point</code> is a place. A <code>Vec</code> is a movement from one place to another: an offset, a direction, or a size. They hold the same two numbers, but naming them keeps the arithmetic honest: a point plus a movement is a point, and two points give you the movement between them. (TypeScript treats the two as the same type, so it won't stop you mixing them up; the names are there for you, not the compiler.) One more thing to know: on screen, x grows to the right and y grows <em>downward</em>.</p>
+    <pre data-src="Point Vec V add offset scale between"></pre>
+    <p>With those, the whole document fits in three types:</p>
+    <pre data-src="PathNode Shape Doc"></pre>
+    <p>Here is how a circle becomes that data. The handle length <code>0.5523</code> is explained in chapter 2.</p>
+    <pre data-src="CIRCLE_HANDLE ellipse"></pre>
+    <p>Rendering only reads that data and produces a picture from it: <code>picture = render(document)</code>. Here is how a shape becomes an SVG path string:</p>
+    <pre data-src="Segment segments svgXY pathD"></pre>
+    <p>This has consequences you'll see throughout the guide. Saving is <code>JSON.stringify</code>. Undo is "put back an old copy of the data". Hit testing reads the data, never the screen. The DOM is output only: we never read geometry back from it.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> the shape appears, drawn as a thin centerline. The <em>Document state</em> panel (bottom right) shows the live data behind it.</p>
+      <p>Try: open the panel. Every edit you make from here on changes these numbers, and nothing else.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="2" data-title="Bézier curves">
+    <h2><span class="n">2</span>Bézier curves</h2>
+    <p>Each stretch of path between two nodes is a <strong>cubic Bézier curve</strong>, defined by four points. <code>P0</code> and <code>P3</code> are the nodes, which the curve passes through. <code>P1</code> and <code>P2</code> are the handles, which steer the curve: it is pulled toward them but usually doesn't pass through them. The handle direction sets the curve's direction where it leaves the node. The handle length sets how far it keeps going that way before turning.</p>
+    <pre data-src="Segment"></pre>
+    <p>How do you find a point on the curve? Pick a fraction <code>t</code> between 0 (the start) and 1 (the end). Then you need only one operation, <code>between(a, b, t)</code> from chapter 1: "the point a fraction <code>t</code> of the way from <code>a</code> to <code>b</code>". Do it on the three lines joining the four points. That gives three new points, joined by two lines; do it on those. That gives two points and one line; do it once more, and the point you land on is on the curve. Drag the slider to watch it on the first segment:</p>
+    <div class="slider"><label for="dcT">t</label><input id="dcT" type="range" min="0" max="1" step="0.01" value="0.35"><output id="dcTout">0.35</output></div>
+    <pre data-src="construction pointOnCurve"></pre>
+    <p>That's the whole definition of a Bézier curve. Its name is <em>de Casteljau's algorithm</em>, and references often show it multiplied out into a formula with powers of <code>t</code> (the "Bernstein form"). The formula is the same curve, written differently.</p>
+    <p>The construction gives one more thing for free. Its last line, from <code>d</code> to <code>e</code>, just touches the curve, so it points the way the curve is heading. (If a handle sits right on its node, that line can shrink to a point; the code then uses the line between the two nodes instead.) Turn that a quarter turn and you get the <em>normal</em>: the direction pointing straight out sideways from the curve. Chapter 9 uses it to give the stroke its thickness.</p>
+    <pre data-src="directionAt lengthOf distance unit normalAt"></pre>
+    <p>Why <code>0.5523</code> in the ellipse code? Four cubic Béziers can't draw a perfect circle. Handles at 0.5523 × the radius are the standard choice: each quarter's midpoint lands exactly on the circle, and the curve never strays more than about 0.03% from it. Remember this number: in chapter 11 it turns out to be the "tension" of a circle.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> nodes (green) and handles (blue) drawn on top of the shape. The de Casteljau construction shows while you're on this chapter.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="3" data-title="Two coordinate systems">
+    <h2><span class="n">3</span>Two coordinate systems: the viewport</h2>
+    <p>Shapes live in <strong>world coordinates</strong>, where a circle of radius 150 has radius 150 forever. The screen uses <strong>screen coordinates</strong> (CSS pixels). A <em>camera</em> maps between the two. It's just which world point is at the middle of the canvas, plus the zoom level. Think of the canvas as a window onto a much bigger world. This map shows that world, and the dashed rectangle is the part the canvas is showing right now. It's live: pan and zoom the editor, and move the pointer over it.</p>
+    <figure>
+      <svg id="camMapSvg" viewBox="-700 -500 1400 933" role="img" aria-label="Live map of the world: the shapes, and a dashed rectangle showing the part of the world the canvas currently shows.">
+        <defs><pattern id="mapGrid" patternUnits="userSpaceOnUse" width="100" height="100"><path d="M100 0H0V100" fill="none" stroke="#e7e9ee" vector-effect="non-scaling-stroke"/></pattern></defs>
+        <g id="camMap"></g>
+      </svg>
+      <figcaption id="camMapText">The world, seen from outside the camera.</figcaption>
+    </figure>
+    <pre data-src="Camera viewSize viewMiddle"></pre>
+    <p>Going from world to screen takes three steps. Find how far the point is from the camera's center. Multiply by the zoom, which turns world units into pixels. Then measure that from the middle of the canvas, because that's where the camera's center appears:</p>
+    <figure>
+      <svg viewBox="0 0 640 230" role="img" aria-label="toScreen in three steps: the offset from the camera center to the point in world units, multiplied by zoom to get pixels, then added to the middle of the canvas.">
+        <defs><marker id="arO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0662f"/></marker>
+          <marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa1ad"/></marker></defs>
+        <g font-family="system-ui, sans-serif" font-size="13" fill="#4b515c">
+          <rect x="2" y="30" width="200" height="160" rx="4" fill="#fbfbfc" stroke="#d5d9e0"/>
+          <rect x="220" y="30" width="200" height="160" rx="4" fill="#fbfbfc" stroke="#d5d9e0"/>
+          <rect x="438" y="30" width="200" height="160" rx="4" fill="#fff" stroke="#9aa1ad"/>
+          <text x="2" y="20" font-weight="600" fill="#1d1f23">1. Offset from the center</text>
+          <text x="220" y="20" font-weight="600" fill="#1d1f23">2. Times the zoom</text>
+          <text x="438" y="20" font-weight="600" fill="#1d1f23">3. Add the canvas middle</text>
+          <line x1="70" y1="135" x2="118" y2="101" stroke="#e0662f" stroke-width="2" marker-end="url(#arO)"/>
+          <circle cx="70" cy="135" r="4.5" fill="#3a6fd8"/><text x="22" y="158">cam.center</text>
+          <circle cx="120" cy="100" r="4.5" fill="#24b062"/><text x="98" y="84">world point</text>
+          <line x1="262" y1="150" x2="339" y2="96" stroke="#e0662f" stroke-width="2" marker-end="url(#arO)"/>
+          <text x="446" y="50" fill="#6a707b">(0, 0)</text>
+          <line x1="446" y1="58" x2="476" y2="58" stroke="#9aa1ad" marker-end="url(#arA)"/><text x="480" y="62" fill="#6a707b">x</text>
+          <line x1="446" y1="58" x2="446" y2="86" stroke="#9aa1ad" marker-end="url(#arA)"/><text x="451" y="96" fill="#6a707b">y</text>
+          <line x1="538" y1="138" x2="615" y2="84" stroke="#e0662f" stroke-width="2" marker-end="url(#arO)"/>
+          <circle cx="538" cy="138" r="4.5" fill="#1d1f23"/><text x="496" y="160">viewMiddle()</text>
+          <circle cx="618" cy="82" r="4.5" fill="#24b062"/>
+          <text x="2" y="214">(50, −35) world units</text>
+          <text x="220" y="214">× 1.6 = (80, −56) pixels</text>
+          <text x="438" y="214">+ (400, 300) = (480, 244)</text>
+        </g>
+      </svg>
+      <figcaption>Example numbers for an 800 × 600 canvas at zoom 1.6. <code>toWorld</code> runs the same three steps backwards: subtract the middle, divide by the zoom, add the camera's center.</figcaption>
+    </figure>
+    <pre data-src="toScreen toWorld"></pre>
+    <p>(<code>camera()</code> just returns the current camera, <code>state.cam</code>.)</p>
+    <p>Every pointer event comes in screen coordinates and goes through <code>toWorld</code> before it touches the document. Zooming "toward the cursor" means keeping the world point under the cursor fixed. Changing the zoom alone would scale everything around the canvas middle and slide that point away. So <code>zoomAt</code> measures how far it slid and moves the camera by the same amount:</p>
+    <figure>
+      <svg viewBox="0 0 640 200" role="img" aria-label="Zooming toward the cursor: before and after zooming in 1.6 times, the point of the circle under the cursor stays under the cursor. Zooming around the middle instead would push it away.">
+        <defs><clipPath id="zc2"><rect x="340" y="30" width="290" height="160"/></clipPath></defs>
+        <g font-family="system-ui, sans-serif" font-size="13" fill="#4b515c">
+          <text x="10" y="20" font-weight="600" fill="#1d1f23">Before</text>
+          <text x="340" y="20" font-weight="600" fill="#1d1f23">After zooming in × 1.6 at the cursor</text>
+          <rect x="10" y="30" width="290" height="160" rx="4" fill="#fbfbfc" stroke="#9aa1ad"/>
+          <rect x="340" y="30" width="290" height="160" rx="4" fill="#fbfbfc" stroke="#9aa1ad"/>
+          <circle cx="155" cy="110" r="45" fill="none" stroke="#3a6fd8" stroke-width="2"/>
+          <g clip-path="url(#zc2)">
+            <circle cx="485" cy="110" r="72" fill="none" stroke="#b9bec7" stroke-dasharray="4 4"/>
+            <circle cx="452" cy="110" r="72" fill="none" stroke="#3a6fd8" stroke-width="2"/>
+            <circle cx="557" cy="110" r="3" fill="#b9bec7"/>
+          </g>
+          <circle cx="200" cy="110" r="3.5" fill="#e0662f"/><circle cx="524" cy="110" r="3.5" fill="#e0662f"/>
+          <path d="M200 110l0 16 4.5-4.5 5 9 3-1.5-5-9h6.5z" fill="#1d1f23" stroke="#fff"/>
+          <path d="M524 110l0 16 4.5-4.5 5 9 3-1.5-5-9h6.5z" fill="#1d1f23" stroke="#fff"/>
+          <text x="212" y="104">cursor</text>
+        </g>
+      </svg>
+      <figcaption>The orange point of the circle is under the cursor before and after: the camera moved to keep it there. The dashed circle is where the shape would land if you zoomed around the canvas middle instead, with that point pushed off to the right.</figcaption>
+    </figure>
+    <pre data-src="clamp zoomAt"></pre>
+    <p>The renderer has <strong>two layers</strong>. The content layer is drawn in world space with a single transform, so it scales with zoom. The editing chrome (nodes, handles, boxes) is drawn in screen space, so a node is 9 pixels wide at any zoom. Zoom in and watch: the shape grows, the handles stay the same size.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> pan by dragging the empty canvas, with two-finger scroll, or by holding <kbd>Space</kbd> and dragging. Zoom with <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + scroll, a trackpad pinch, or the <em>+</em>/<em>−</em> buttons. Also adds a world grid and a <em>Reset view</em> button.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="4" data-title="Hit testing">
+    <h2><span class="n">4</span>Hit testing: what's under the pointer?</h2>
+    <p>The browser can tell you which element was clicked, but that's not the question an editor asks. It needs to know "which handle is within 8 pixels" or "how close is the pointer to this curve". So editors do their own hit testing on the document data:</p>
+    <ol class="plain">
+      <li><strong>Handles first.</strong> List everything grabbable on the selected shape, measure each one's distance <em>in screen pixels</em> (so grabbing is equally easy at any zoom), and take the nearest within tolerance.</li>
+      <li><strong>Then shapes, front to back.</strong> For each shape, first its curve, then its fill. The first match wins, so a shape in front beats one behind it.</li>
+      <li><strong>Curves:</strong> find the nearest point on each Bézier. There's no neat formula for this, so sample the curve coarsely and then refine around the best sample.</li>
+      <li><strong>Fills:</strong> ask the canvas API whether the point is inside the shape (<code>isPointInPath</code>).</li>
+    </ol>
+    <p>The answer has a different shape depending on what was hit. A width handle knows which side it's on, a resize handle knows which edge, and a curve hit knows where along the curve. TypeScript models this as a <em>union</em> of variants (<code>A | B</code>: either an A or a B) with a shared <code>kind</code> field. <code>A &amp; B</code> means an object with every field of both, so <code>Handle &amp; { shape: Shape }</code> is a handle that also knows its shape. Code can only read <code>side</code> after checking <code>kind === 'width'</code>, so you can't mix up what you're holding.</p>
+    <pre data-src="Side Rect Handle ResizeHandle CurvePoint Hit"></pre>
+    <pre data-src="hitTest"></pre>
+    <pre data-src="nearestOnPath"></pre>
+    <p>The list of handles (<code>handlesOf</code>, used above) is also what the overlay draws. Using one list for both means anything you can see, you can grab, and the other way round.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> hover feedback, a status line showing what's under the pointer, and click-to-select. Near a curve, a probe shows the nearest point, its <code>t</code>, the direction of travel (grey) and the <em>normal</em> (green, straight out sideways). The normal comes back in chapter 9.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="5" data-title="Tools and gestures">
+    <h2><span class="n">5</span>Tools and gestures</h2>
+    <p>A drag is three events (<code>pointerdown</code>, many <code>pointermove</code>s, <code>pointerup</code>) with state carried between them. The clean way to handle that: on <code>pointerdown</code>, the active tool looks at the hit result and creates a <strong>gesture</strong> object. The gesture receives the moves and the up, then is thrown away.</p>
+    <p class="flow"><b>idle</b> → pointerdown on a handle → <b>dragging</b> (each move recomputes from the start state) → pointerup → <b>commit</b> → idle</p>
+    <pre data-src="DragTarget Gesture startGesture"></pre>
+    <p>Notice that <code>editGesture</code> copies the shape when the drag starts, and every move recomputes the result <em>from that copy</em> plus the total pointer offset. Adding up small per-move steps would slowly drift. Recomputing from the start never drifts, and cancelling a drag is just "put the copy back".</p>
+    <pre data-src="editGesture"></pre>
+    <p>What a drag actually does depends on what was grabbed. One <code>switch</code> on <code>kind</code> sends each kind to its edit function. The last line asks TypeScript to prove every kind was handled, so adding a new kind of handle won't compile until it does something.</p>
+    <pre data-src="applyDrag"></pre>
+    <p>Gestures are where <strong>constraints</strong> live. A <em>smooth</em> node keeps its two handles pointing in opposite directions, so the curve has no kink. When you drag one handle, the other turns to stay in line but keeps its own length. Hold <kbd>Alt</kbd> to break this and turn the node into a corner (drawn as a diamond).</p>
+    <pre data-src="moveHandle"></pre>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> drag nodes and handles. The page captures the pointer during a drag (<code>setPointerCapture</code>), so moving outside the canvas mid-drag still works.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="6" data-title="Creation tools">
+    <h2><span class="n">6</span>Creation tools</h2>
+    <p>The active tool decides what a drag does. The ellipse tool ignores hit testing. On <code>pointerdown</code> it starts a gesture that builds a new shape from the drag rectangle, using the same <code>ellipse()</code> function and the same data structure from chapter 1. Holding <kbd>Shift</kbd> or <kbd>Alt</kbd> only changes how the rectangle is read.</p>
+    <pre data-src="perAxis ellipseGesture"></pre>
+    <p>Because tools are just "which gesture does <code>pointerdown</code> start?", adding a rectangle or star tool doesn't touch hit testing, rendering or the document format.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> a toolbar with <em>Edit</em> <kbd>V</kbd> and <em>Ellipse</em> <kbd>E</kbd>. Drag to draw. Hold <kbd>Shift</kbd> for a circle and <kbd>Alt</kbd> to draw from the center. <kbd>Delete</kbd> removes the selected shape.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="7" data-title="Undo and redo">
+    <h2><span class="n">7</span>Undo and redo: transactions</h2>
+    <p>There are two classic designs:</p>
+    <table>
+      <tr><th></th><th>Command pattern</th><th>Snapshots</th></tr>
+      <tr><td>Stores</td><td>A <code>do()</code>/<code>undo()</code> pair per action</td><td>A copy of the document before each action</td></tr>
+      <tr><td>Cost</td><td>Small, but every action needs a correct inverse</td><td>Zero per-feature work, but memory grows with document size</td></tr>
+      <tr><td>Used when</td><td>Large documents, collaboration (operations are what you send to other users)</td><td>Small documents and prototypes; large ones too, if copies share their unchanged parts</td></tr>
+    </table>
+    <p>Because our document is plain data (chapter 1), snapshots are almost free to write. The key idea is the <strong>transaction</strong>: a drag fires a hundred moves but should undo in one step. So a gesture records the document when it starts and pushes it onto the history when it ends, and only if something actually changed. A plain click doesn't create an empty undo step.</p>
+    <pre data-src="snapshot commit"></pre>
+    <pre data-src="undo"></pre>
+    <p>View state (camera, selection, hover, preview) is deliberately <em>not</em> in the document, so panning doesn't create undo steps.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd> to undo, <kbd>Shift</kbd>+<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd> to redo, plus toolbar buttons. The status line shows the history depth.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="8" data-title="Selection and transforms">
+    <h2><span class="n">8</span>Selection and transforms</h2>
+    <p>Scale, rotate, skew or move the four control points of a Bézier curve, and you get exactly the curve you'd get by transforming every point on the original. (The math name for this is <em>affine invariance</em>.) So "transform a shape" just means "transform its nodes and handles". There's no curve math involved. (This doesn't hold for perspective, which is one reason editors don't offer a true perspective warp on plain Béziers.)</p>
+    <pre data-src="perAxis scaleXY sizeOf middleOf scaleShape"></pre>
+    <p>Two details. Handles are stored as offsets, so they get only the scale part, not the move. And the side opposite the dragged handle is the <em>anchor</em> that stays put. Stroke width is <em>not</em> scaled. That's a product decision (width is a property of the stroke, not geometry), and it's what lets the clip stretch the circle tall without the stroke getting thicker in the direction of the stretch.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> a bounding box with eight scale handles (hold <kbd>Shift</kbd> for uniform scaling). Drag the shape itself to move it.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="9" data-title="Stroke expansion">
+    <h2><span class="n">9</span>Stroke expansion: from skeleton to outline</h2>
+    <p>The grey body in the clip isn't an SVG stroke. SVG strokes have one width everywhere, and we'll want the width to vary. So we compute the outline ourselves, which is called <strong>stroke expansion</strong>. Walk along the centerline. At each sample, step out along the <em>normal</em> (chapter 2) by the width on each side. The left points form one loop around the shape (a <em>contour</em>) and the right points form another.</p>
+    <pre data-src="outline ease mix"></pre>
+    <p>For a closed shape that gives an outer and an inner contour. Drawing the inner one backwards gives the two contours opposite <em>winding directions</em>. Under the default "nonzero" fill rule, a region wrapped by contours going opposite ways is a hole. That's how the inside of the "0" stays empty.</p>
+    <pre data-src="outlineD"></pre>
+    <div class="ceiling"><strong>Simplification:</strong> the true offset of a Bézier curve is not itself a Bézier, so we approximate it with straight segments (24 per curve), which is fine on screen. Production tools fit new Béziers to the offset and clean up self-intersections, which appear on the inner side when the width exceeds the curve's radius. Raph Levien's writing on parallel curves covers this well.</div>
+    <label class="slider"><input type="checkbox" id="samples"> Show the samples and normals</label>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> the filled body and a <em>Width</em> slider that sets one uniform width on the selected shape. Fill testing now uses the outline, so clicking in the hole of the "0" no longer selects it.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="10" data-title="Variable width">
+    <h2><span class="n">10</span>Variable width: data on nodes, blended between</h2>
+    <p>The thick-and-thin contrast in the clip comes from one small change to the data: each node stores its own width (one per side), and the outline <em>blends</em> from one node's width to the next. The <code>outline()</code> function from chapter 9 already does this. Until now every node simply had the same value. The blend goes through <code>ease()</code> (shown in chapter 9), which makes the width change gradually near each node instead of abruptly.</p>
+    <p>The width handles show a common pattern: a handle that's <strong>constrained to a rail</strong>. The pointer can go anywhere, but only how far it reaches along the node's normal (the rail) matters:</p>
+    <pre data-src="setWidth along"></pre>
+    <pre data-src="addVec nodeNormal"></pre>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> white width handles on both sides of each node. Dragging one widens or narrows both sides together. Hold <kbd>Alt</kbd> to move only one side.</p>
+      <p>Try the clip's move: select the circle, drag the top and bottom width handles inward, then stretch it tall with the bounding box.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="11" data-title="Derived controls">
+    <h2><span class="n">11</span>Derived controls: curve tension</h2>
+    <p>Not every handle maps to a stored number. In the clip the circle gets "squarer" by dragging a point on the curve. Nothing called "squareness" is stored. The control is <strong>derived</strong>: computed from the data on the way out, and turned back into data on the way in.</p>
+    <p>Extend both handles of a segment until they meet at a corner <code>P</code>. A handle's <em>tension</em> is its length divided by the distance from its node to <code>P</code>: how far it reaches toward the corner. (If the extended handles don't meet in front of both nodes, there's no corner, and that segment gets no tension handle.) The two handles of a segment can differ, but on a symmetric curve like our circle they match, and the hover label shows the first one. A circle is 0.55 (the chapter 2 number again), a rounded square is about 0.8, and 1.0 has the handles reaching the corner.</p>
+    <pre data-src="tensionCorner"></pre>
+    <p>The handle sits on the curve at its midpoint (<code>t = ½</code>). Draw a line from <code>mid</code>, the point halfway between the two nodes, to that handle: call it the <em>rail</em>. Here's the useful fact, which you can check by working chapter 2's construction through at <code>t = ½</code>: double both handles and the curve's midpoint moves twice as far from <code>mid</code>, along the rail. Scale them by any factor <code>k</code> and it moves <code>k</code> times as far. So going back from pointer to data is simple. Measure how far the pointer has moved along the rail, in rail-lengths, and add 1 to get <code>k</code> (no movement means <code>k = 1</code>). Then scale both handles by <code>k</code>. Their ratio is kept, so a small drag always makes a small change.</p>
+    <pre data-src="tensionRail"></pre>
+    <pre data-src="setTension"></pre>
+    <p>This is the general recipe for any "smart" handle (corner radius, star points, arc angle): a function from data to a handle position, and its inverse from a pointer position back to data. The document stays simple, and the controls can be as rich as you like.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> a tension handle at the middle of each segment, sliding along a dashed rail. The rail ends where a handle would reach the corner. Hover the handle to read its tension.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="12" data-title="Preview and export">
+    <h2><span class="n">12</span>Preview and export</h2>
+    <p>Preview is a <strong>view flag</strong>, not a document change. It skips the editing layer, turns off hit testing (nothing you can't see can be grabbed), and fills the outline in black. Since it never touches the document, it never appears in undo history.</p>
+    <p>Export writes out the <em>derived</em> outline, because a font, plotter or other app needs the final contours, not our skeleton format. It calls the same <code>outlineD()</code> the renderer uses. With one source of truth, what you see on screen is exactly what you get in the file.</p>
+    <pre data-src="exportSVG"></pre>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> <em>Preview</em> <kbd>P</kbd> and <em>Export SVG</em>.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="13" data-title="The whole architecture">
+    <h2><span class="n">13</span>The whole architecture</h2>
+    <p>Here is everything on one page. Data moves one way: events become document changes, and document changes become pictures. View state sits to the side, used by hit testing and rendering but never saved.</p>
+    <figure>
+      <svg viewBox="0 0 640 330" role="img" aria-label="Architecture diagram: input events flow to hit testing, then to the active tool and gesture, which mutates the document. The document is snapshotted into history, expanded into derived geometry, and rendered to the screen. View state feeds hit testing and rendering.">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b616d"/></marker></defs>
+        <g font-family="system-ui, sans-serif" font-size="13" text-anchor="middle">
+          <g fill="#fff" stroke="#c9cdd4">
+            <rect x="20" y="20" width="170" height="54" rx="6"/><rect x="235" y="20" width="170" height="54" rx="6"/><rect x="450" y="20" width="170" height="54" rx="6"/>
+            <rect x="20" y="135" width="170" height="54" rx="6" stroke-dasharray="4 3"/><rect x="235" y="135" width="170" height="54" rx="6"/><rect x="450" y="135" width="170" height="54" rx="6" stroke="#3a6fd8" stroke-width="1.5"/>
+            <rect x="20" y="250" width="170" height="54" rx="6"/><rect x="235" y="250" width="170" height="54" rx="6"/><rect x="450" y="250" width="170" height="54" rx="6"/>
+          </g>
+          <g fill="#1d1f23">
+            <text x="105" y="44">Input events</text><text x="320" y="44">Hit testing</text><text x="535" y="44">Tool → gesture</text>
+            <text x="105" y="159">View state</text><text x="320" y="159">History</text><text x="535" y="159" font-weight="600" fill="#3a6fd8">Document (data)</text>
+            <text x="105" y="274">Screen</text><text x="320" y="274">Renderer</text><text x="535" y="274">Derived geometry</text>
+          </g>
+          <g fill="#6a707b" font-size="11">
+            <text x="105" y="61">pointer · keys · wheel</text><text x="320" y="61">ch. 4</text><text x="535" y="61">ch. 5, 6, 8, 10, 11</text>
+            <text x="105" y="176">camera · selection · hover</text><text x="320" y="176">snapshots · ch. 7</text><text x="535" y="176">shapes · nodes · ch. 1</text>
+            <text x="105" y="291">SVG</text><text x="320" y="291">world + screen layers · ch. 3</text><text x="535" y="291">outline, bounds · ch. 9</text>
+          </g>
+          <g stroke="#5b616d" stroke-width="1.3" fill="none" marker-end="url(#ar)">
+            <path d="M190 47H233"/><path d="M405 47H448"/><path d="M535 74V133"/><path d="M450 162H407"/><path d="M535 189V248"/><path d="M450 277H407"/><path d="M235 277H192"/>
+            <path d="M120 135L250 76" stroke-dasharray="3 3"/><path d="M120 189L250 248" stroke-dasharray="3 3"/>
+          </g>
+          <g fill="#6a707b" font-size="11"><text x="562" y="108" text-anchor="start">mutate</text><text x="428" y="154">push</text><text x="562" y="224" text-anchor="start">expand</text></g>
+        </g>
+      </svg>
+      <figcaption>Solid arrows: the per-event data flow. Dashed: view state read by hit testing and rendering.</figcaption>
+    </figure>
+    <h3>Patterns to remember</h3>
+    <table>
+      <tr><th>Pattern</th><th>Why</th></tr>
+      <tr><td>Document as plain data</td><td>Saving, undo, export, testing and collaboration all get easy</td></tr>
+      <tr><td>Render = f(state)</td><td>No "is the screen in sync?" bugs; redraw everything, it's cheap</td></tr>
+      <tr><td>World vs. screen space</td><td>Geometry is exact; chrome and tolerances stay a fixed size in pixels</td></tr>
+      <tr><td>Own hit testing, one handle list</td><td>Whatever is drawn can be grabbed, with sensible priorities</td></tr>
+      <tr><td>Tool → gesture, recompute from start</td><td>No drift, easy cancel, tools are pluggable</td></tr>
+      <tr><td>Transactions</td><td>One undo step per user intent, not per event</td></tr>
+      <tr><td>Derived geometry and derived controls</td><td>Store little, compute the rest; the export matches the screen</td></tr>
+    </table>
+    <h3>What real editors add next</h3>
+    <ul class="plain">
+      <li><strong>A scene graph:</strong> groups, layers and per-node transforms, so the document becomes a tree.</li>
+      <li><strong>Snapping and guides:</strong> another step between the pointer and the gesture.</li>
+      <li><strong>Boolean operations</strong> (union, subtract) and proper curve fitting for offsets.</li>
+      <li><strong>Performance:</strong> Canvas or WebGL rendering, caching derived geometry, and a spatial index (such as an R-tree) so hit testing doesn't check every shape.</li>
+      <li><strong>Collaboration:</strong> operations or CRDTs (data structures that merge several people's edits automatically) instead of snapshots, which is why the command pattern matters at scale.</li>
+    </ul>
+    <h3>Further reading</h3>
+    <ul class="plain">
+      <li><a href="https://pomax.github.io/bezierinfo/">A Primer on Bézier Curves</a> (Pomax): the reference for the curve math.</li>
+      <li><a href="https://raphlinus.github.io/curves/2022/09/09/parallel-beziers.html">Parallel curves of cubic Béziers</a> (Raph Levien): stroke offsetting done properly.</li>
+      <li><a href="https://github.com/tldraw/tldraw">tldraw</a> and <a href="https://github.com/excalidraw/excalidraw">Excalidraw</a>: open-source web editors built on these patterns.</li>
+      <li><a href="https://www.figma.com/blog/how-figmas-multiplayer-technology-works/">How Figma's multiplayer technology works</a>: where the document-as-data idea leads.</li>
+    </ul>
+    <p>Everything on this page is one HTML file with no runtime dependencies. It's built from one TypeScript file by a short script that type-checks it, compiles it into the page, and copies each declaration a chapter mentions into that chapter's code block. So the code you read is the code that runs, and it can't fall out of date.</p>
+  </section>
+
+  <button id="next" class="btn primary"></button>
+</article>
+
+<div id="stage">
+  <svg id="canvas" aria-label="Vector editor canvas">
+    <defs><pattern id="grid" patternUnits="userSpaceOnUse" width="50" height="50"><path id="gridPath" d="M50 0H0V50" fill="none" stroke="#e7e9ee"/></pattern></defs>
+    <rect id="gridRect" width="100%" height="100%" fill="url(#grid)"/>
+    <g id="content"></g>
+    <g id="overlay"></g>
+  </svg>
+  <div id="toolbar" role="toolbar" aria-label="Editor tools">
+    <button data-f="6" data-tool="edit">Edit <kbd>V</kbd></button>
+    <button data-f="6" data-tool="ellipse">Ellipse <kbd>E</kbd></button>
+    <button data-f="7" id="undoBtn">Undo</button>
+    <button data-f="7" id="redoBtn">Redo</button>
+    <label data-f="9">Width <input id="width" type="range" min="2" max="140" value="60"></label>
+    <button data-f="12" id="previewBtn">Preview <kbd>P</kbd></button>
+    <button data-f="12" id="exportBtn">Export SVG</button>
+    <button data-f="3" id="zoomOut" aria-label="Zoom out">−</button>
+    <button data-f="3" id="zoomIn" aria-label="Zoom in">+</button>
+    <button data-f="3" id="resetView">Reset view</button>
+  </div>
+  <div id="banner" hidden><span id="bannerText"></span><button class="btn" id="restore">Restore</button></div>
+  <div id="status"></div>
+  <details id="inspector" data-f="1"><summary>Document state (live)</summary><pre id="json"></pre></details>
+</div>
+</main>
+
+<script src="editor.js"></script>
+</body>
+</html>

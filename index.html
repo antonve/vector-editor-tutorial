@@ -1,0 +1,1782 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a vector editor works: an interactive guide</title>
+<style>
+:root {
+  --ink: #1d1f23; --muted: #5b616d; --line: #e3e5ea; --bg: #fbfbfc; --paper: #ffffff;
+  --blue: #3a6fd8; --green: #24b062; --body: #cdcfd3; --warn: #a15c00;
+  --serif: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { font: 17px/1.62 var(--serif); }
+.layout { display: grid; grid-template-columns: minmax(340px, 600px) minmax(0, 1fr); min-height: 100vh; }
+#guide { padding: 40px 40px 120px; border-right: 1px solid var(--line); background: var(--paper); }
+#stage { position: sticky; top: 0; height: 100vh; overflow: hidden; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  #stage { order: -1; height: 56vh; z-index: 2; border-bottom: 1px solid var(--line); }
+  #guide { padding: 24px 20px 100px; border-right: 0; }
+}
+header h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+header p { color: var(--muted); margin: 0 0 12px; }
+.meta { font: 14px var(--sans); color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+#toc { list-style: none; padding: 0; margin: 24px 0 8px; font: 14px/1.4 var(--sans); counter-reset: toc; columns: 2; column-gap: 20px; }
+#toc li { break-inside: avoid; padding: 2px 0; }
+#toc button { font: inherit; background: none; border: 0; padding: 0; color: var(--ink); cursor: pointer; text-align: left; }
+#toc button:disabled { color: #b4b8c0; cursor: default; }
+#toc li.current button { color: var(--blue); font-weight: 600; }
+#toc .n { display: inline-block; width: 1.7em; color: var(--muted); font-variant-numeric: tabular-nums; }
+section { padding-top: 28px; margin-top: 28px; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
+@media (max-width: 900px) { section { scroll-margin-top: calc(56vh + 12px); } }
+section h2 { font-size: 23px; line-height: 1.25; margin: 0 0 12px; }
+section h2 .n { color: var(--muted); font-weight: 400; margin-right: 6px; font-variant-numeric: tabular-nums; }
+section h3 { font: 600 14px/1.4 var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 6px; }
+p { margin: 0 0 14px; max-width: 64ch; }
+code, kbd { font: 0.84em var(--mono); background: #f1f2f5; border-radius: 4px; padding: 1px 5px; }
+kbd { border: 1px solid #d9dce2; border-bottom-width: 2px; background: #fff; }
+pre.src .c { color: #636c76; font-style: italic; } pre.src .k { color: #b42318; } pre.src .s { color: #0b6e3d; }
+pre.src .n { color: #0550ae; } pre.src .t { color: #7a3eb1; } pre.src .f { color: #8a4b08; }
+pre { font: 12.5px/1.55 var(--mono); background: #f6f7f9; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; margin: 0 0 16px; tab-size: 2; }
+.unlock { border-left: 3px solid var(--blue); background: #f3f6fd; padding: 12px 16px; margin: 18px 0 8px; border-radius: 0 6px 6px 0; font: 15px/1.55 var(--sans); }
+.unlock p { margin: 0 0 8px; }
+.unlock .k { font-weight: 600; color: var(--blue); }
+.unlock button { font: 13px var(--sans); }
+.ceiling { border-left: 3px solid #e0b25c; background: #fdf8ee; padding: 10px 16px; margin: 14px 0; border-radius: 0 6px 6px 0; font: 14.5px/1.55 var(--sans); color: #4a3b1c; }
+.flow { font: 14px/1.5 var(--sans); background: #f6f7f9; border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin: 0 0 16px; }
+.flow b { color: var(--blue); font-weight: 600; }
+table { border-collapse: collapse; font: 14px/1.45 var(--sans); margin: 0 0 16px; width: 100%; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+button.btn { font: 14px var(--sans); border: 1px solid #cfd3da; background: #fff; color: var(--ink); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button.btn:hover { border-color: #9aa1ad; }
+button.btn[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; padding: 9px 16px; font-weight: 600; }
+button.primary:hover { background: #2d5cbc; }
+#next { margin-top: 26px; }
+input[type=range] { vertical-align: middle; }
+.slider { font: 14px var(--sans); display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+figure { margin: 0 0 16px; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { font: 13px var(--sans); color: var(--muted); margin-top: 6px; }
+ul.plain { padding-left: 20px; margin: 0 0 14px; max-width: 64ch; }
+ul.plain li { margin-bottom: 4px; }
+
+/* stage */
+#canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; background: var(--bg); }
+#toolbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font: 13px var(--sans); pointer-events: none; }
+#toolbar > * { pointer-events: auto; }
+#toolbar button, #toolbar label { font: 13px var(--sans); background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; padding: 5px 9px; cursor: pointer; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.04); display: inline-flex; gap: 6px; align-items: center; }
+#toolbar button:disabled { color: #b4b8c0; cursor: default; }
+#toolbar button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+#toolbar button[aria-pressed="true"] kbd { background: #33363c; color: #ddd; border-color: #555; }
+#toolbar kbd { font-size: 11px; padding: 0 4px; }
+#toolbar label { cursor: default; }
+#status { position: absolute; left: 12px; bottom: 12px; font: 12px var(--mono); color: var(--muted); background: rgba(251,251,252,.9); padding: 3px 6px; border-radius: 4px; pointer-events: none; max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#inspector { position: absolute; right: 12px; bottom: 12px; max-width: min(380px, 60%); font: 12px var(--sans); background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+#inspector summary { padding: 6px 10px; cursor: pointer; }
+#inspector pre { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; max-height: 42vh; overflow: auto; font-size: 11px; }
+@media (max-width: 900px) { #inspector { bottom: 40px; } #inspector pre { max-height: 30vh; } }
+#banner { position: absolute; z-index: 1; top: 52px; left: 50%; transform: translateX(-50%); font: 13px var(--sans); background: #fff4dc; border: 1px solid #ecd39b; color: #5b4310; padding: 6px 10px; border-radius: 6px; display: flex; gap: 10px; align-items: center; width: max-content; max-width: calc(100% - 24px); }
+@media (max-width: 900px) { #banner { top: auto; bottom: 76px; } }
+#banner button { font: 12px var(--sans); }
+svg text { font: 11px var(--sans); fill: #4b515c; }
+svg text.empty { font: 15px var(--serif); fill: #8a8f98; text-anchor: middle; }
+</style>
+</head>
+<body>
+<main class="layout">
+<article id="guide">
+  <header>
+    <h1>How a vector editor works</h1>
+    <p>An interactive guide to the ideas behind tools like the one in your clip. Each chapter adds one concept to the editor beside (or, on a phone, above) this text, and the editor gains the ability that concept makes possible.</p>
+    <div class="meta">
+      <span id="progress"></span>
+      <button class="linkish" id="unlockAll">Unlock everything</button>
+      <button class="linkish" id="restart">Start over</button>
+    </div>
+  </header>
+  <ol id="toc"></ol>
+
+  <section data-ch="0" data-title="What we're building">
+    <h2><span class="n">0</span>What we're building</h2>
+    <p>The clip shows a <em>centerline</em> (or skeleton) stroke editor, the kind type designers use. Someone drags out a circle, gives it a thickness, reshapes the curve until it's squarish, stretches it tall, then makes the stroke thinner at the top and bottom. The result is a "0" from a serif typeface. A preview toggle then shows it filled solid black.</p>
+    <p>That looks like a dozen features, but each one is a small piece built on a few shared ideas. Every editor like this, from Figma and Illustrator down to this page, runs the same loop:</p>
+    <p class="flow"><b>input event</b> → <b>hit test</b> (what's under the pointer?) → <b>tool</b> decides what that means → <b>document</b> changes → <b>render</b> the document again → wait for the next event</p>
+    <p>The editor starts empty. It has an event loop and a blank SVG, and nothing else. Every chapter adds one concept and shows you what that concept makes possible. Each chapter has a <strong>Compare without this</strong> button that turns its concept back off, so you can see the difference.</p>
+    <p>The code in each chapter is the editor's real TypeScript source: the same file that is compiled into the editor running beside you. You'll see calls like <code>on(F.drag)</code> in it: that means "has the chapter on dragging been unlocked yet?". It exists only so this guide can switch features on one by one. A real editor wouldn't have it.</p>
+    <div class="unlock"><p><span class="k">Right now:</span> an empty canvas. There's nothing to draw, because there is no document yet.</p></div>
+  </section>
+
+  <section data-ch="1" data-title="The document is data">
+    <h2><span class="n">1</span>The document is data</h2>
+    <p>The most important decision in an editor: <strong>what you edit is plain data, not pixels or the page's HTML elements (the DOM).</strong> Our whole document is a list of shapes, and a shape is a closed list of <em>nodes</em>. Each node has a position, two handles (stored as offsets from the node), and a stroke width on each side.</p>
+    <p>Almost everything in an editor is a 2D position or a movement, so the code first gives those names. A <code>Point</code> is a place. A <code>Vec</code> is a movement from one place to another: an offset, a direction, or a size. They hold the same two numbers, but naming them keeps the arithmetic honest: a point plus a movement is a point, and two points give you the movement between them. (TypeScript treats the two as the same type, so it won't stop you mixing them up; the names are there for you, not the compiler.) One more thing to know: on screen, x grows to the right and y grows <em>downward</em>.</p>
+    <pre class="src"><span class="c">/** A place on the canvas. */</span>
+<span class="k">type</span> <span class="t">Point</span> = { x: <span class="k">number</span>; y: <span class="k">number</span> };
+
+<span class="c">/** A movement: an offset, a direction, a size, or any other pair of x and y amounts. Same shape as a Point, different meaning. */</span>
+<span class="k">type</span> <span class="t">Vec</span> = { x: <span class="k">number</span>; y: <span class="k">number</span> };
+
+<span class="c">/** Make a Point or a Vec from its two numbers. */</span>
+<span class="k">const</span> V = (x: <span class="k">number</span>, y: <span class="k">number</span>) =&gt; ({ x, y });
+
+<span class="c">/** Start at p and move by v. */</span>
+<span class="k">const</span> add = (p: <span class="t">Point</span>, v: <span class="t">Vec</span>): <span class="t">Point</span> =&gt; <span class="f">V</span>(p.x + v.x, p.y + v.y);
+
+<span class="c">/** The movement that takes you from `from` to `to`. */</span>
+<span class="k">const</span> offset = (from: <span class="t">Point</span>, to: <span class="t">Point</span>): <span class="t">Vec</span> =&gt; <span class="f">V</span>(to.x - from.x, to.y - from.y);
+
+<span class="c">/** The same movement, k times as far. */</span>
+<span class="k">const</span> scale = (v: <span class="t">Vec</span>, k: <span class="k">number</span>): <span class="t">Vec</span> =&gt; <span class="f">V</span>(v.x * k, v.y * k);
+
+<span class="c">/** The point a fraction t of the way from a to b: t = 0 is a, t = 1 is b, t = 0.5 is halfway. */</span>
+<span class="k">const</span> between = (a: <span class="t">Point</span>, b: <span class="t">Point</span>, t: <span class="k">number</span>): <span class="t">Point</span> =&gt; <span class="f">add</span>(a, <span class="f">scale</span>(<span class="f">offset</span>(a, b), t));</pre>
+    <p>With those, the whole document fits in three types:</p>
+    <pre class="src"><span class="c">/** One point the path passes through, plus everything that shapes the path around it. */</span>
+<span class="k">type</span> <span class="t">PathNode</span> = {
+  at: <span class="t">Point</span>;                    <span class="c">// where the path passes through</span>
+  in: <span class="t">Vec</span>;                      <span class="c">// handle toward the previous node, as an offset from `at`</span>
+  out: <span class="t">Vec</span>;                     <span class="c">// handle toward the next node</span>
+  smooth: <span class="k">boolean</span>;              <span class="c">// keep `in` and `out` in line, so the path has no kink here</span>
+  width: { left: <span class="k">number</span>; right: <span class="k">number</span> }; <span class="c">// stroke width on each side of the path</span>
+};
+
+<span class="c">/** A closed path: the last node connects back to the first. */</span>
+<span class="k">type</span> <span class="t">Shape</span> = { id: <span class="k">string</span>; nodes: <span class="t">PathNode</span>[] };
+
+<span class="c">/** Everything that gets saved, and everything undo can restore. */</span>
+<span class="k">type</span> <span class="t">Doc</span> = { shapes: <span class="t">Shape</span>[] };</pre>
+    <p>Here is how a circle becomes that data. The handle length <code>0.5523</code> is explained in chapter 2.</p>
+    <pre class="src"><span class="k">const</span> CIRCLE_HANDLE = <span class="n">0.5523</span>; <span class="c">// handle length, as a fraction of the radius, that makes 4 curves look like a circle</span>
+
+<span class="k">function</span> <span class="f">ellipse</span>(center: <span class="t">Point</span>, radius: <span class="t">Vec</span>, width = <span class="n">30</span>): <span class="t">Shape</span> {
+  <span class="k">const</span> handle = <span class="f">scale</span>(radius, CIRCLE_HANDLE);
+  <span class="c">// A smooth node: the incoming handle is the outgoing one reversed.</span>
+  <span class="k">const</span> node = (at: <span class="t">Point</span>, out: <span class="t">Vec</span>): <span class="t">PathNode</span> =&gt;
+    ({ at, in: <span class="f">scale</span>(out, -<span class="n">1</span>), out, smooth: <span class="k">true</span>, width: { left: width, right: width } });
+  <span class="k">return</span> {
+    id: <span class="s">'s'</span> + nextId++,
+    nodes: [ <span class="c">// clockwise on screen, each `out` handle pointing the way the path travels</span>
+      <span class="f">node</span>(<span class="f">add</span>(center, <span class="f">V</span>(<span class="n">0</span>, -radius.y)), <span class="f">V</span>(handle.x, <span class="n">0</span>)),   <span class="c">// top, heading right</span>
+      <span class="f">node</span>(<span class="f">add</span>(center, <span class="f">V</span>(radius.x, <span class="n">0</span>)), <span class="f">V</span>(<span class="n">0</span>, handle.y)),    <span class="c">// right, heading down</span>
+      <span class="f">node</span>(<span class="f">add</span>(center, <span class="f">V</span>(<span class="n">0</span>, radius.y)), <span class="f">V</span>(-handle.x, <span class="n">0</span>)),   <span class="c">// bottom, heading left</span>
+      <span class="f">node</span>(<span class="f">add</span>(center, <span class="f">V</span>(-radius.x, <span class="n">0</span>)), <span class="f">V</span>(<span class="n">0</span>, -handle.y)),  <span class="c">// left, heading up</span>
+    ],
+  };
+}</pre>
+    <p>Rendering only reads that data and produces a picture from it: <code>picture = render(document)</code>. Here is how a shape becomes an SVG path string:</p>
+    <pre class="src"><span class="c">/** One curve: start node, its out-handle, the next node's in-handle, next node. All four are absolute positions. */</span>
+<span class="k">type</span> <span class="t">Segment</span> = [<span class="t">Point</span>, <span class="t">Point</span>, <span class="t">Point</span>, <span class="t">Point</span>];
+
+<span class="k">function</span> <span class="f">segments</span>(shape: <span class="t">Shape</span>): <span class="t">Segment</span>[] {
+  <span class="k">const</span> nodes = shape.nodes;
+  <span class="k">return</span> nodes.<span class="f">map</span>((a, i) =&gt; {
+    <span class="k">const</span> b = nodes[(i + <span class="n">1</span>) % nodes.length]; <span class="c">// % wraps around: after the last node comes the first</span>
+    <span class="k">return</span> [a.at, <span class="f">add</span>(a.at, a.out), <span class="f">add</span>(b.at, b.in), b.at];
+  });
+}
+
+<span class="k">const</span> svgXY = (p: <span class="t">Point</span>) =&gt; <span class="s">`${</span><span class="f">round2</span>(p.x)<span class="s">} ${</span><span class="f">round2</span>(p.y)<span class="s">}`</span>;
+
+<span class="k">function</span> <span class="f">pathD</span>(shape: <span class="t">Shape</span>) {
+  <span class="c">// SVG path data: M = move to the first node, C = a curve (handle, handle, end), Z = close.</span>
+  <span class="k">let</span> d = <span class="s">`M${</span><span class="f">svgXY</span>(shape.nodes[<span class="n">0</span>].at)<span class="s">}`</span>;
+  <span class="k">for</span> (<span class="k">const</span> [, h1, h2, end] <span class="k">of</span> <span class="f">segments</span>(shape)) { <span class="c">// [, …] skips the start point: we're already there</span>
+    d += <span class="s">`C${</span><span class="f">svgXY</span>(h1)<span class="s">} ${</span><span class="f">svgXY</span>(h2)<span class="s">} ${</span><span class="f">svgXY</span>(end)<span class="s">}`</span>;
+  }
+  <span class="k">return</span> d + <span class="s">'Z'</span>;
+}</pre>
+    <p>This has consequences you'll see throughout the guide. Saving is <code>JSON.stringify</code>. Undo is "put back an old copy of the data". Hit testing reads the data, never the screen. The DOM is output only: we never read geometry back from it.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> the shape appears, drawn as a thin centerline. The <em>Document state</em> panel (bottom right) shows the live data behind it.</p>
+      <p>Try: open the panel. Every edit you make from here on changes these numbers, and nothing else.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="2" data-title="Bézier curves">
+    <h2><span class="n">2</span>Bézier curves</h2>
+    <p>Each stretch of path between two nodes is a <strong>cubic Bézier curve</strong>, defined by four points. <code>P0</code> and <code>P3</code> are the nodes, which the curve passes through. <code>P1</code> and <code>P2</code> are the handles, which steer the curve: it is pulled toward them but usually doesn't pass through them. The handle direction sets the curve's direction where it leaves the node. The handle length sets how far it keeps going that way before turning.</p>
+    <pre class="src"><span class="c">/** One curve: start node, its out-handle, the next node's in-handle, next node. All four are absolute positions. */</span>
+<span class="k">type</span> <span class="t">Segment</span> = [<span class="t">Point</span>, <span class="t">Point</span>, <span class="t">Point</span>, <span class="t">Point</span>];</pre>
+    <p>How do you find a point on the curve? Pick a fraction <code>t</code> between 0 (the start) and 1 (the end). Then you need only one operation, <code>between(a, b, t)</code> from chapter 1: "the point a fraction <code>t</code> of the way from <code>a</code> to <code>b</code>". Do it on the three lines joining the four points. That gives three new points, joined by two lines; do it on those. That gives two points and one line; do it once more, and the point you land on is on the curve. Drag the slider to watch it on the first segment:</p>
+    <div class="slider"><label for="dcT">t</label><input id="dcT" type="range" min="0" max="1" step="0.01" value="0.35"><output id="dcTout">0.35</output></div>
+    <pre class="src"><span class="k">function</span> <span class="f">construction</span>([p0, p1, p2, p3]: <span class="t">Segment</span>, t: <span class="k">number</span>) {
+  <span class="c">// Go the same fraction t along each line, three times over.</span>
+  <span class="k">const</span> a = <span class="f">between</span>(p0, p1, t), b = <span class="f">between</span>(p1, p2, t), c = <span class="f">between</span>(p2, p3, t); <span class="c">// one point along each of the three lines between the four points</span>
+  <span class="k">const</span> d = <span class="f">between</span>(a, b, t), e = <span class="f">between</span>(b, c, t);                            <span class="c">// one point along each of the two lines joining those</span>
+  <span class="k">return</span> { a, b, c, d, e, point: <span class="f">between</span>(d, e, t) };                           <span class="c">// one point along the last line: that's on the curve</span>
+}
+
+<span class="k">function</span> <span class="f">pointOnCurve</span>(segment: <span class="t">Segment</span>, t: <span class="k">number</span>): <span class="t">Point</span> {
+  <span class="k">return</span> <span class="f">construction</span>(segment, t).point;
+}</pre>
+    <p>That's the whole definition of a Bézier curve. Its name is <em>de Casteljau's algorithm</em>, and references often show it multiplied out into a formula with powers of <code>t</code> (the "Bernstein form"). The formula is the same curve, written differently.</p>
+    <p>The construction gives one more thing for free. Its last line, from <code>d</code> to <code>e</code>, just touches the curve, so it points the way the curve is heading. (If a handle sits right on its node, that line can shrink to a point; the code then uses the line between the two nodes instead.) Turn that a quarter turn and you get the <em>normal</em>: the direction pointing straight out sideways from the curve. Chapter 9 uses it to give the stroke its thickness.</p>
+    <pre class="src"><span class="k">function</span> <span class="f">directionAt</span>(segment: <span class="t">Segment</span>, t: <span class="k">number</span>): <span class="t">Vec</span> {
+  <span class="c">// The last line of the construction, d → e, just touches the curve: it points the way the curve is heading.</span>
+  <span class="k">const</span> { d, e } = <span class="f">construction</span>(segment, t);
+  <span class="k">const</span> dir = <span class="f">offset</span>(d, e);
+  <span class="k">return</span> <span class="f">lengthOf</span>(dir) &gt; <span class="n">1e-12</span> ? dir : <span class="f">offset</span>(segment[<span class="n">0</span>], segment[<span class="n">3</span>]); <span class="c">// 1e-12 counts as zero: a zero-length handle, so use the straight line instead</span>
+}
+
+<span class="k">const</span> lengthOf = (v: <span class="t">Vec</span>) =&gt; <span class="t">Math</span>.<span class="f">hypot</span>(v.x, v.y);
+
+<span class="k">const</span> distance = (a: <span class="t">Point</span>, b: <span class="t">Point</span>) =&gt; <span class="f">lengthOf</span>(<span class="f">offset</span>(a, b));
+
+<span class="c">/** Same direction, length 1. */</span>
+<span class="k">const</span> unit = (v: <span class="t">Vec</span>): <span class="t">Vec</span> =&gt; (<span class="f">lengthOf</span>(v) &gt; <span class="n">1e-12</span> ? <span class="f">scale</span>(v, <span class="n">1</span> / <span class="f">lengthOf</span>(v)) : <span class="f">V</span>(<span class="n">0</span>, <span class="n">0</span>)); <span class="c">// 1e-12: so tiny it counts as zero</span>
+
+<span class="c">/** The normal: straight out sideways from the curve, at 90° to the direction of travel. With y pointing down, this is the left side. */</span>
+<span class="k">function</span> <span class="f">normalAt</span>(segment: <span class="t">Segment</span>, t: <span class="k">number</span>): <span class="t">Vec</span> {
+  <span class="k">const</span> d = <span class="f">unit</span>(<span class="f">directionAt</span>(segment, t));
+  <span class="k">return</span> <span class="f">V</span>(d.y, -d.x); <span class="c">// turn a quarter turn</span>
+}</pre>
+    <p>Why <code>0.5523</code> in the ellipse code? Four cubic Béziers can't draw a perfect circle. Handles at 0.5523 × the radius are the standard choice: each quarter's midpoint lands exactly on the circle, and the curve never strays more than about 0.03% from it. Remember this number: in chapter 11 it turns out to be the "tension" of a circle.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> nodes (green) and handles (blue) drawn on top of the shape. The de Casteljau construction shows while you're on this chapter.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="3" data-title="Two coordinate systems">
+    <h2><span class="n">3</span>Two coordinate systems: the viewport</h2>
+    <p>Shapes live in <strong>world coordinates</strong>, where a circle of radius 150 has radius 150 forever. The screen uses <strong>screen coordinates</strong> (CSS pixels). A <em>camera</em> maps between the two. It's just which world point is at the middle of the canvas, plus the zoom level. Think of the canvas as a window onto a much bigger world. This map shows that world, and the dashed rectangle is the part the canvas is showing right now. It's live: pan and zoom the editor, and move the pointer over it.</p>
+    <figure>
+      <svg id="camMapSvg" viewBox="-700 -500 1400 933" role="img" aria-label="Live map of the world: the shapes, and a dashed rectangle showing the part of the world the canvas currently shows.">
+        <defs><pattern id="mapGrid" patternUnits="userSpaceOnUse" width="100" height="100"><path d="M100 0H0V100" fill="none" stroke="#e7e9ee" vector-effect="non-scaling-stroke"/></pattern></defs>
+        <g id="camMap"></g>
+      </svg>
+      <figcaption id="camMapText">The world, seen from outside the camera.</figcaption>
+    </figure>
+    <pre class="src"><span class="c">/** Which world point is at the middle of the canvas, and how many screen pixels one world unit takes up. */</span>
+<span class="k">type</span> <span class="t">Camera</span> = { center: <span class="t">Point</span>; zoom: <span class="k">number</span> };
+
+<span class="k">let</span> viewSize: <span class="t">Vec</span> = <span class="f">V</span>(<span class="n">800</span>, <span class="n">600</span>); <span class="c">// the canvas, in screen pixels</span>
+
+<span class="k">const</span> viewMiddle = (): <span class="t">Point</span> =&gt; <span class="f">scale</span>(viewSize, <span class="n">0.5</span>); <span class="c">// the canvas's top-left is (0, 0), so half its size is its middle</span></pre>
+    <p>Going from world to screen takes three steps. Find how far the point is from the camera's center. Multiply by the zoom, which turns world units into pixels. Then measure that from the middle of the canvas, because that's where the camera's center appears:</p>
+    <figure>
+      <svg viewBox="0 0 640 230" role="img" aria-label="toScreen in three steps: the offset from the camera center to the point in world units, multiplied by zoom to get pixels, then added to the middle of the canvas.">
+        <defs><marker id="arO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0662f"/></marker>
+          <marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa1ad"/></marker></defs>
+        <g font-family="system-ui, sans-serif" font-size="13" fill="#4b515c">
+          <rect x="2" y="30" width="200" height="160" rx="4" fill="#fbfbfc" stroke="#d5d9e0"/>
+          <rect x="220" y="30" width="200" height="160" rx="4" fill="#fbfbfc" stroke="#d5d9e0"/>
+          <rect x="438" y="30" width="200" height="160" rx="4" fill="#fff" stroke="#9aa1ad"/>
+          <text x="2" y="20" font-weight="600" fill="#1d1f23">1. Offset from the center</text>
+          <text x="220" y="20" font-weight="600" fill="#1d1f23">2. Times the zoom</text>
+          <text x="438" y="20" font-weight="600" fill="#1d1f23">3. Add the canvas middle</text>
+          <line x1="70" y1="135" x2="118" y2="101" stroke="#e0662f" stroke-width="2" marker-end="url(#arO)"/>
+          <circle cx="70" cy="135" r="4.5" fill="#3a6fd8"/><text x="22" y="158">cam.center</text>
+          <circle cx="120" cy="100" r="4.5" fill="#24b062"/><text x="98" y="84">world point</text>
+          <line x1="262" y1="150" x2="339" y2="96" stroke="#e0662f" stroke-width="2" marker-end="url(#arO)"/>
+          <text x="446" y="50" fill="#6a707b">(0, 0)</text>
+          <line x1="446" y1="58" x2="476" y2="58" stroke="#9aa1ad" marker-end="url(#arA)"/><text x="480" y="62" fill="#6a707b">x</text>
+          <line x1="446" y1="58" x2="446" y2="86" stroke="#9aa1ad" marker-end="url(#arA)"/><text x="451" y="96" fill="#6a707b">y</text>
+          <line x1="538" y1="138" x2="615" y2="84" stroke="#e0662f" stroke-width="2" marker-end="url(#arO)"/>
+          <circle cx="538" cy="138" r="4.5" fill="#1d1f23"/><text x="496" y="160">viewMiddle()</text>
+          <circle cx="618" cy="82" r="4.5" fill="#24b062"/>
+          <text x="2" y="214">(50, −35) world units</text>
+          <text x="220" y="214">× 1.6 = (80, −56) pixels</text>
+          <text x="438" y="214">+ (400, 300) = (480, 244)</text>
+        </g>
+      </svg>
+      <figcaption>Example numbers for an 800 × 600 canvas at zoom 1.6. <code>toWorld</code> runs the same three steps backwards: subtract the middle, divide by the zoom, add the camera's center.</figcaption>
+    </figure>
+    <pre class="src"><span class="k">function</span> <span class="f">toScreen</span>(world: <span class="t">Point</span>): <span class="t">Point</span> {
+  <span class="k">const</span> cam = <span class="f">camera</span>();
+  <span class="c">// How far from the camera's center, in world units → times zoom = in pixels → measured from the canvas middle.</span>
+  <span class="k">return</span> <span class="f">add</span>(<span class="f">viewMiddle</span>(), <span class="f">scale</span>(<span class="f">offset</span>(cam.center, world), cam.zoom));
+}
+
+<span class="k">function</span> <span class="f">toWorld</span>(screen: <span class="t">Point</span>): <span class="t">Point</span> {
+  <span class="k">const</span> cam = <span class="f">camera</span>(); <span class="c">// the same steps, undone in reverse order</span>
+  <span class="k">return</span> <span class="f">add</span>(cam.center, <span class="f">scale</span>(<span class="f">offset</span>(<span class="f">viewMiddle</span>(), screen), <span class="n">1</span> / cam.zoom));
+}</pre>
+    <p>(<code>camera()</code> just returns the current camera, <code>state.cam</code>.)</p>
+    <p>Every pointer event comes in screen coordinates and goes through <code>toWorld</code> before it touches the document. Zooming "toward the cursor" means keeping the world point under the cursor fixed. Changing the zoom alone would scale everything around the canvas middle and slide that point away. So <code>zoomAt</code> measures how far it slid and moves the camera by the same amount:</p>
+    <figure>
+      <svg viewBox="0 0 640 200" role="img" aria-label="Zooming toward the cursor: before and after zooming in 1.6 times, the point of the circle under the cursor stays under the cursor. Zooming around the middle instead would push it away.">
+        <defs><clipPath id="zc2"><rect x="340" y="30" width="290" height="160"/></clipPath></defs>
+        <g font-family="system-ui, sans-serif" font-size="13" fill="#4b515c">
+          <text x="10" y="20" font-weight="600" fill="#1d1f23">Before</text>
+          <text x="340" y="20" font-weight="600" fill="#1d1f23">After zooming in × 1.6 at the cursor</text>
+          <rect x="10" y="30" width="290" height="160" rx="4" fill="#fbfbfc" stroke="#9aa1ad"/>
+          <rect x="340" y="30" width="290" height="160" rx="4" fill="#fbfbfc" stroke="#9aa1ad"/>
+          <circle cx="155" cy="110" r="45" fill="none" stroke="#3a6fd8" stroke-width="2"/>
+          <g clip-path="url(#zc2)">
+            <circle cx="485" cy="110" r="72" fill="none" stroke="#b9bec7" stroke-dasharray="4 4"/>
+            <circle cx="452" cy="110" r="72" fill="none" stroke="#3a6fd8" stroke-width="2"/>
+            <circle cx="557" cy="110" r="3" fill="#b9bec7"/>
+          </g>
+          <circle cx="200" cy="110" r="3.5" fill="#e0662f"/><circle cx="524" cy="110" r="3.5" fill="#e0662f"/>
+          <path d="M200 110l0 16 4.5-4.5 5 9 3-1.5-5-9h6.5z" fill="#1d1f23" stroke="#fff"/>
+          <path d="M524 110l0 16 4.5-4.5 5 9 3-1.5-5-9h6.5z" fill="#1d1f23" stroke="#fff"/>
+          <text x="212" y="104">cursor</text>
+        </g>
+      </svg>
+      <figcaption>The orange point of the circle is under the cursor before and after: the camera moved to keep it there. The dashed circle is where the shape would land if you zoomed around the canvas middle instead, with that point pushed off to the right.</figcaption>
+    </figure>
+    <pre class="src"><span class="k">const</span> clamp = (v: <span class="k">number</span>, lo: <span class="k">number</span>, hi: <span class="k">number</span>) =&gt; <span class="t">Math</span>.<span class="f">min</span>(hi, <span class="t">Math</span>.<span class="f">max</span>(lo, v)); <span class="c">// keep v between lo and hi</span>
+
+<span class="k">function</span> <span class="f">zoomAt</span>(screen: <span class="t">Point</span>, factor: <span class="k">number</span>) {
+  <span class="k">const</span> before = <span class="f">toWorld</span>(screen);
+  state.cam.zoom = <span class="f">clamp</span>(state.cam.zoom * factor, <span class="n">0.1</span>, <span class="n">20</span>);
+  <span class="k">const</span> after = <span class="f">toWorld</span>(screen);
+  <span class="c">// Move the camera so the world point that was under the cursor is back under it.</span>
+  state.cam.center = <span class="f">add</span>(state.cam.center, <span class="f">offset</span>(after, before));
+}</pre>
+    <p>The renderer has <strong>two layers</strong>. The content layer is drawn in world space with a single transform, so it scales with zoom. The editing chrome (nodes, handles, boxes) is drawn in screen space, so a node is 9 pixels wide at any zoom. Zoom in and watch: the shape grows, the handles stay the same size.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> pan by dragging the empty canvas, with two-finger scroll, or by holding <kbd>Space</kbd> and dragging. Zoom with <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + scroll, a trackpad pinch, or the <em>+</em>/<em>−</em> buttons. Also adds a world grid and a <em>Reset view</em> button.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="4" data-title="Hit testing">
+    <h2><span class="n">4</span>Hit testing: what's under the pointer?</h2>
+    <p>The browser can tell you which element was clicked, but that's not the question an editor asks. It needs to know "which handle is within 8 pixels" or "how close is the pointer to this curve". So editors do their own hit testing on the document data:</p>
+    <ol class="plain">
+      <li><strong>Handles first.</strong> List everything grabbable on the selected shape, measure each one's distance <em>in screen pixels</em> (so grabbing is equally easy at any zoom), and take the nearest within tolerance.</li>
+      <li><strong>Then shapes, front to back.</strong> For each shape, first its curve, then its fill. The first match wins, so a shape in front beats one behind it.</li>
+      <li><strong>Curves:</strong> find the nearest point on each Bézier. There's no neat formula for this, so sample the curve coarsely and then refine around the best sample.</li>
+      <li><strong>Fills:</strong> ask the canvas API whether the point is inside the shape (<code>isPointInPath</code>).</li>
+    </ol>
+    <p>The answer has a different shape depending on what was hit. A width handle knows which side it's on, a resize handle knows which edge, and a curve hit knows where along the curve. TypeScript models this as a <em>union</em> of variants (<code>A | B</code>: either an A or a B) with a shared <code>kind</code> field. <code>A &amp; B</code> means an object with every field of both, so <code>Handle &amp; { shape: Shape }</code> is a handle that also knows its shape. Code can only read <code>side</code> after checking <code>kind === 'width'</code>, so you can't mix up what you're holding.</p>
+    <pre class="src"><span class="k">type</span> <span class="t">Side</span> = <span class="s">'left'</span> | <span class="s">'right'</span>;
+
+<span class="c">/** An upright box, from its top-left corner to its bottom-right corner. */</span>
+<span class="k">type</span> <span class="t">Rect</span> = { min: <span class="t">Point</span>; max: <span class="t">Point</span> };
+
+<span class="c">/** Something grabbable on the selected shape. `kind` says which, and which other fields exist. */</span>
+<span class="k">type</span> <span class="t">Handle</span> =
+  | { kind: <span class="s">'node'</span> | <span class="s">'in'</span> | <span class="s">'out'</span> | <span class="s">'tension'</span>; i: <span class="k">number</span>; at: <span class="t">Point</span> }  <span class="c">// i: the node (for tension: the segment)</span>
+  | { kind: <span class="s">'width'</span>; i: <span class="k">number</span>; side: <span class="t">Side</span>; at: <span class="t">Point</span> }
+  | <span class="t">ResizeHandle</span>;
+
+<span class="c">/** One of the 8 squares on the box. dir says which: (1, 0) = right edge, (1, 1) = bottom-right corner. */</span>
+<span class="k">type</span> <span class="t">ResizeHandle</span> = {
+  kind: <span class="s">'resize'</span>;
+  dir: <span class="t">Vec</span>;
+  drawnBox: <span class="t">Rect</span>;       <span class="c">// the dashed box, drawn around the stroke</span>
+  centerlineBox: <span class="t">Rect</span>;  <span class="c">// the box around the centerline, which scaling measures</span>
+  at: <span class="t">Point</span>;
+};
+
+<span class="c">/** The nearest point on a shape's path. */</span>
+<span class="k">type</span> <span class="t">CurvePoint</span> = {
+  dist: <span class="k">number</span>;   <span class="c">// how far from the pointer, in world units</span>
+  seg: <span class="k">number</span>;    <span class="c">// which segment</span>
+  t: <span class="k">number</span>;      <span class="c">// where along that segment (0 = start, 1 = end)</span>
+  point: <span class="t">Point</span>;
+};
+
+<span class="c">/** The answer to "what is under the pointer?" */</span>
+<span class="k">type</span> <span class="t">Hit</span> =
+  | (<span class="t">Handle</span> &amp; { shape: <span class="t">Shape</span> })
+  | ({ kind: <span class="s">'curve'</span>; shape: <span class="t">Shape</span> } &amp; <span class="t">CurvePoint</span>)
+  | { kind: <span class="s">'body'</span>; shape: <span class="t">Shape</span> };</pre>
+    <pre class="src"><span class="k">function</span> <span class="f">hitTest</span>(screen: <span class="t">Point</span>, radius = GRAB_RADIUS): <span class="t">Hit</span> | <span class="k">null</span> {
+  <span class="k">const</span> shape = <span class="f">selectedShape</span>();
+  <span class="k">if</span> (shape) {                                              <span class="c">// handles of the selected shape first</span>
+    <span class="k">let</span> best: <span class="t">Handle</span> | <span class="k">null</span> = <span class="k">null</span>, bestDist = radius;
+    <span class="k">for</span> (<span class="k">const</span> h <span class="k">of</span> <span class="f">handlesOf</span>(shape)) {
+      <span class="k">const</span> d = <span class="f">distance</span>(<span class="f">toScreen</span>(h.at), screen);
+      <span class="k">if</span> (d &lt; bestDist) { best = h; bestDist = d; }          <span class="c">// strict "&lt;": earlier entries win ties</span>
+    }
+    <span class="k">if</span> (best) <span class="k">return</span> { ...best, shape };
+  }
+  <span class="k">const</span> p = <span class="f">toWorld</span>(screen);
+  <span class="k">for</span> (<span class="k">const</span> s <span class="k">of</span> [...state.doc.shapes].<span class="f">reverse</span>()) {        <span class="c">// topmost shape first</span>
+    <span class="k">const</span> near = <span class="f">nearestOnPath</span>(s, p);                       <span class="c">// then each shape's path…</span>
+    <span class="k">if</span> (near.dist * <span class="f">camera</span>().zoom &lt; radius) <span class="k">return</span> { kind: <span class="s">'curve'</span>, shape: s, ...near };
+    <span class="k">const</span> d = <span class="f">on</span>(F.stroke) ? <span class="f">outlineD</span>(s) : <span class="f">pathD</span>(s);        <span class="c">// …then inside its fill</span>
+    <span class="k">if</span> (pathCtx.<span class="f">isPointInPath</span>(<span class="k">new</span> <span class="f">Path2D</span>(d), p.x, p.y)) <span class="k">return</span> { kind: <span class="s">'body'</span>, shape: s };
+  }
+  <span class="k">return</span> <span class="k">null</span>;
+}</pre>
+    <pre class="src"><span class="k">function</span> <span class="f">nearestOnPath</span>(shape: <span class="t">Shape</span>, p: <span class="t">Point</span>): <span class="t">CurvePoint</span> {
+  <span class="k">let</span> best: <span class="t">CurvePoint</span> = { dist: <span class="t">Infinity</span>, seg: <span class="n">0</span>, t: <span class="n">0</span>, point: p };
+  <span class="f">segments</span>(shape).<span class="f">forEach</span>((seg, i) =&gt; {
+    <span class="k">let</span> bestT = <span class="n">0</span>, bestD = <span class="t">Infinity</span>;
+    <span class="k">for</span> (<span class="k">let</span> k = <span class="n">0</span>; k &lt;= <span class="n">32</span>; k++) {                         <span class="c">// coarse: try 33 evenly spaced points</span>
+      <span class="k">const</span> d = <span class="f">distance</span>(<span class="f">pointOnCurve</span>(seg, k / <span class="n">32</span>), p);
+      <span class="k">if</span> (d &lt; bestD) { bestD = d; bestT = k / <span class="n">32</span>; }
+    }
+    <span class="k">for</span> (<span class="k">let</span> step = <span class="n">1</span> / <span class="n">64</span>; step &gt; <span class="n">1e-4</span>; step /= <span class="n">2</span>) {       <span class="c">// fine: try a little either side, halving the step</span>
+      <span class="k">for</span> (<span class="k">const</span> t <span class="k">of</span> [bestT - step, bestT + step]) {
+        <span class="k">if</span> (t &lt; <span class="n">0</span> || t &gt; <span class="n">1</span>) <span class="k">continue</span>;
+        <span class="k">const</span> d = <span class="f">distance</span>(<span class="f">pointOnCurve</span>(seg, t), p);
+        <span class="k">if</span> (d &lt; bestD) { bestD = d; bestT = t; }
+      }
+    }
+    <span class="k">if</span> (bestD &lt; best.dist) best = { dist: bestD, seg: i, t: bestT, point: <span class="f">pointOnCurve</span>(seg, bestT) };
+  });
+  <span class="k">return</span> best;
+}</pre>
+    <p>The list of handles (<code>handlesOf</code>, used above) is also what the overlay draws. Using one list for both means anything you can see, you can grab, and the other way round.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> hover feedback, a status line showing what's under the pointer, and click-to-select. Near a curve, a probe shows the nearest point, its <code>t</code>, the direction of travel (grey) and the <em>normal</em> (green, straight out sideways). The normal comes back in chapter 9.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="5" data-title="Tools and gestures">
+    <h2><span class="n">5</span>Tools and gestures</h2>
+    <p>A drag is three events (<code>pointerdown</code>, many <code>pointermove</code>s, <code>pointerup</code>) with state carried between them. The clean way to handle that: on <code>pointerdown</code>, the active tool looks at the hit result and creates a <strong>gesture</strong> object. The gesture receives the moves and the up, then is thrown away.</p>
+    <p class="flow"><b>idle</b> → pointerdown on a handle → <b>dragging</b> (each move recomputes from the start state) → pointerup → <b>commit</b> → idle</p>
+    <pre class="src"><span class="c">/** What a drag is changing: one handle, or (for 'move') the whole shape. */</span>
+<span class="k">type</span> <span class="t">DragTarget</span> = (<span class="t">Handle</span> &amp; { shape: <span class="t">Shape</span> }) | { kind: <span class="s">'move'</span>; shape: <span class="t">Shape</span> };
+
+<span class="c">/** What a pointerdown turns into. It receives the moves and the release, then is thrown away. */</span>
+<span class="k">type</span> <span class="t">Gesture</span> = {         <span class="c">// a `?` field is optional: some gestures leave it out</span>
+  target?: <span class="t">DragTarget</span>;   <span class="c">// what's being dragged, so it stays highlighted</span>
+  cursor?: <span class="k">string</span>;
+  <span class="f">move</span>(screen: <span class="t">Point</span>, e: <span class="t">PointerEvent</span>): <span class="k">void</span>;
+  up?(): <span class="k">void</span>;           <span class="c">// released: keep the result</span>
+  cancel?(): <span class="k">void</span>;       <span class="c">// interrupted (e.g. the browser took over the touch): undo it</span>
+};
+
+<span class="k">function</span> <span class="f">startGesture</span>(screen: <span class="t">Point</span>, e: <span class="t">PointerEvent</span>): <span class="t">Gesture</span> | <span class="k">null</span> {
+  <span class="c">// The active tool decides what a pointerdown means by returning a gesture (or nothing).</span>
+  <span class="k">const</span> pan = <span class="f">on</span>(F.viewport) ? <span class="f">panGesture</span>(screen) : <span class="k">null</span>;
+  <span class="k">if</span> (e.button === <span class="n">1</span> || spaceDown || <span class="f">previewing</span>()) <span class="k">return</span> pan; <span class="c">// middle button or Space held: pan (in preview, dragging only pans)</span>
+  <span class="k">if</span> (<span class="f">on</span>(F.create) &amp;&amp; state.tool === <span class="s">'ellipse'</span>) <span class="k">return</span> <span class="f">ellipseGesture</span>(screen);
+
+  <span class="k">const</span> canHit = <span class="f">on</span>(F.hit) &amp;&amp; !<span class="f">previewing</span>();               <span class="c">// in preview nothing is grabbable</span>
+  <span class="k">const</span> hit = canHit ? <span class="f">hitTest</span>(screen, <span class="f">grabRadiusFor</span>(e)) : <span class="k">null</span>;
+  <span class="k">if</span> (!hit) {                                               <span class="c">// empty canvas: deselect, then pan</span>
+    <span class="k">if</span> (canHit) state.selected = <span class="k">null</span>;
+    <span class="k">return</span> pan;
+  }
+  state.selected = hit.shape.id;
+  <span class="k">if</span> (!<span class="f">on</span>(F.drag)) <span class="k">return</span> <span class="k">null</span>;                             <span class="c">// before chapter 5: clicking only selects</span>
+  <span class="k">if</span> (hit.kind === <span class="s">'body'</span> || hit.kind === <span class="s">'curve'</span>) {
+    <span class="k">return</span> <span class="f">on</span>(F.transform) ? <span class="f">editGesture</span>({ kind: <span class="s">'move'</span>, shape: hit.shape }, screen) : <span class="k">null</span>;
+  }
+  <span class="k">return</span> <span class="f">editGesture</span>(hit, screen);
+}</pre>
+    <p>Notice that <code>editGesture</code> copies the shape when the drag starts, and every move recomputes the result <em>from that copy</em> plus the total pointer offset. Adding up small per-move steps would slowly drift. Recomputing from the start never drifts, and cancelling a drag is just "put the copy back".</p>
+    <pre class="src"><span class="k">function</span> <span class="f">editGesture</span>(target: <span class="t">DragTarget</span>, screen: <span class="t">Point</span>): <span class="t">Gesture</span> {
+  <span class="k">const</span> shape = target.shape;
+  <span class="k">const</span> start = <span class="f">structuredClone</span>(shape.nodes);              <span class="c">// the state at drag start</span>
+  <span class="k">const</span> from = <span class="f">toWorld</span>(screen);
+  <span class="k">const</span> before = <span class="f">snapshot</span>();                                <span class="c">// for the undo transaction (chapter 7)</span>
+  <span class="k">return</span> {
+    target,
+    <span class="f">move</span>(now, e) {
+      shape.nodes = <span class="f">structuredClone</span>(start);                <span class="c">// always recompute from the start state…</span>
+      <span class="f">applyDrag</span>(target, <span class="f">offset</span>(from, <span class="f">toWorld</span>(now)), e);    <span class="c">// …plus the TOTAL pointer movement</span>
+    },
+    <span class="f">up</span>() { <span class="f">commit</span>(before); },
+    <span class="f">cancel</span>() { shape.nodes = start; },                     <span class="c">// put the copy back</span>
+  };
+}</pre>
+    <p>What a drag actually does depends on what was grabbed. One <code>switch</code> on <code>kind</code> sends each kind to its edit function. The last line asks TypeScript to prove every kind was handled, so adding a new kind of handle won't compile until it does something.</p>
+    <pre class="src"><span class="k">function</span> <span class="f">applyDrag</span>(target: <span class="t">DragTarget</span>, moved: <span class="t">Vec</span>, e: <span class="t">PointerEvent</span>) {
+  <span class="c">// Checking `kind` tells TypeScript which variant `target` is, so each case can only use fields that exist.</span>
+  <span class="k">const</span> s = target.shape;
+  <span class="c">// A handle goes where it started plus the movement, not to the pointer itself: you rarely grab its exact center.</span>
+  <span class="k">switch</span> (target.kind) {
+    <span class="k">case</span> <span class="s">'node'</span>: { <span class="k">const</span> n = s.nodes[target.i]; n.at = <span class="f">add</span>(n.at, moved); <span class="k">break</span>; }
+    <span class="k">case</span> <span class="s">'move'</span>: <span class="k">for</span> (<span class="k">const</span> n <span class="k">of</span> s.nodes) n.at = <span class="f">add</span>(n.at, moved); <span class="k">break</span>;
+    <span class="k">case</span> <span class="s">'in'</span>: <span class="k">case</span> <span class="s">'out'</span>: <span class="f">moveHandle</span>(s.nodes[target.i], target.kind, <span class="f">add</span>(target.at, moved), e.altKey); <span class="k">break</span>;
+    <span class="k">case</span> <span class="s">'resize'</span>: <span class="f">scaleShape</span>(s, target, moved, e.shiftKey); <span class="k">break</span>;
+    <span class="k">case</span> <span class="s">'tension'</span>: <span class="f">setTension</span>(s, target.i, moved); <span class="k">break</span>;
+    <span class="k">case</span> <span class="s">'width'</span>: <span class="f">setWidth</span>(s.nodes[target.i], <span class="f">nodeNormal</span>(s, target.i), target.side, <span class="f">add</span>(target.at, moved), e.altKey); <span class="k">break</span>;
+    default: target <span class="k">satisfies</span> <span class="k">never</span>;                        <span class="c">// a new kind of handle won't compile until it's handled here</span>
+  }
+}</pre>
+    <p>Gestures are where <strong>constraints</strong> live. A <em>smooth</em> node keeps its two handles pointing in opposite directions, so the curve has no kink. When you drag one handle, the other turns to stay in line but keeps its own length. Hold <kbd>Alt</kbd> to break this and turn the node into a corner (drawn as a diamond).</p>
+    <pre class="src"><span class="k">function</span> <span class="f">moveHandle</span>(node: <span class="t">PathNode</span>, which: <span class="s">'in'</span> | <span class="s">'out'</span>, p: <span class="t">Point</span>, breakSmooth: <span class="k">boolean</span>) {
+  <span class="k">const</span> other = which === <span class="s">'out'</span> ? <span class="s">'in'</span> : <span class="s">'out'</span>;
+  node[which] = <span class="f">offset</span>(node.at, p);                         <span class="c">// handles are stored as offsets from their node</span>
+  <span class="k">if</span> (breakSmooth) node.smooth = <span class="k">false</span>;
+  <span class="k">if</span> (node.smooth &amp;&amp; <span class="f">lengthOf</span>(node[which]) &gt; <span class="n">1e-12</span>) {    <span class="c">// (a handle dragged onto its node has no direction to mirror)</span>
+    <span class="c">// keep the opposite handle pointing exactly the other way (no kink), but keep its own length</span>
+    node[other] = <span class="f">scale</span>(<span class="f">unit</span>(node[which]), -<span class="f">lengthOf</span>(node[other]));
+  }
+}</pre>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> drag nodes and handles. The page captures the pointer during a drag (<code>setPointerCapture</code>), so moving outside the canvas mid-drag still works.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="6" data-title="Creation tools">
+    <h2><span class="n">6</span>Creation tools</h2>
+    <p>The active tool decides what a drag does. The ellipse tool ignores hit testing. On <code>pointerdown</code> it starts a gesture that builds a new shape from the drag rectangle, using the same <code>ellipse()</code> function and the same data structure from chapter 1. Holding <kbd>Shift</kbd> or <kbd>Alt</kbd> only changes how the rectangle is read.</p>
+    <pre class="src"><span class="c">/** Build a vector from a formula that is the same for x and for y. */</span>
+<span class="k">const</span> perAxis = (fn: (axis: <span class="s">'x'</span> | <span class="s">'y'</span>) =&gt; <span class="k">number</span>): <span class="t">Vec</span> =&gt; <span class="f">V</span>(<span class="f">fn</span>(<span class="s">'x'</span>), <span class="f">fn</span>(<span class="s">'y'</span>));
+
+<span class="k">function</span> <span class="f">ellipseGesture</span>(screen: <span class="t">Point</span>): <span class="t">Gesture</span> {
+  <span class="k">const</span> from = <span class="f">toWorld</span>(screen), before = <span class="f">snapshot</span>(), selectedBefore = state.selected;
+  <span class="k">let</span> shape: <span class="t">Shape</span> | <span class="k">null</span> = <span class="k">null</span>, flat = <span class="k">false</span>;
+  <span class="k">const</span> cancel = () =&gt; {                                  <span class="c">// remove the half-drawn shape, reselect what was selected</span>
+    <span class="k">if</span> (shape) state.doc.shapes = state.doc.shapes.<span class="f">filter</span>((s) =&gt; s !== shape);
+    state.selected = selectedBefore;
+  };
+  <span class="k">return</span> {
+    <span class="f">move</span>(now, e) {
+      <span class="k">let</span> drag = <span class="f">offset</span>(from, <span class="f">toWorld</span>(now));
+      <span class="k">if</span> (e.shiftKey) {                                     <span class="c">// Shift: a circle</span>
+        <span class="k">const</span> m = <span class="t">Math</span>.<span class="f">max</span>(<span class="t">Math</span>.<span class="f">abs</span>(drag.x), <span class="t">Math</span>.<span class="f">abs</span>(drag.y));
+        drag = <span class="f">perAxis</span>((axis) =&gt; (<span class="t">Math</span>.<span class="f">sign</span>(drag[axis]) || <span class="n">1</span>) * m); <span class="c">// sign of 0 is 0: treat it as +</span>
+      }
+      <span class="k">const</span> size = <span class="f">perAxis</span>((axis) =&gt; <span class="t">Math</span>.<span class="f">abs</span>(drag[axis]));
+      flat = <span class="t">Math</span>.<span class="f">min</span>(size.x, size.y) * <span class="f">camera</span>().zoom &lt; <span class="n">2</span>;  <span class="c">// under 2 pixels tall or wide: a line, not an ellipse</span>
+      <span class="k">const</span> [center, radius] = e.altKey                     <span class="c">// Alt: drag out from the center</span>
+        ? [from, size]
+        : [<span class="f">add</span>(from, <span class="f">scale</span>(drag, <span class="n">0.5</span>)), <span class="f">scale</span>(size, <span class="n">0.5</span>)];
+      <span class="k">if</span> (!shape) {
+        <span class="k">if</span> (<span class="f">distance</span>(now, <span class="f">toScreen</span>(from)) &lt; <span class="n">4</span>) <span class="k">return</span>;      <span class="c">// ignore tiny accidental drags</span>
+        shape = <span class="f">ellipse</span>(center, radius);
+        state.doc.shapes.<span class="f">push</span>(shape);
+        state.selected = shape.id;
+      }
+      shape.nodes = <span class="f">ellipse</span>(center, radius).nodes;
+    },
+    <span class="f">up</span>() {
+      <span class="k">if</span> (!shape) <span class="k">return</span>;
+      <span class="k">if</span> (flat) <span class="k">return</span> <span class="f">cancel</span>();                             <span class="c">// don't keep a shape with no height (or width)</span>
+      <span class="f">commit</span>(before);
+      state.tool = <span class="s">'edit'</span>;                                  <span class="c">// like most editors: back to editing</span>
+    },
+    cancel,
+  };
+}</pre>
+    <p>Because tools are just "which gesture does <code>pointerdown</code> start?", adding a rectangle or star tool doesn't touch hit testing, rendering or the document format.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> a toolbar with <em>Edit</em> <kbd>V</kbd> and <em>Ellipse</em> <kbd>E</kbd>. Drag to draw. Hold <kbd>Shift</kbd> for a circle and <kbd>Alt</kbd> to draw from the center. <kbd>Delete</kbd> removes the selected shape.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="7" data-title="Undo and redo">
+    <h2><span class="n">7</span>Undo and redo: transactions</h2>
+    <p>There are two classic designs:</p>
+    <table>
+      <tr><th></th><th>Command pattern</th><th>Snapshots</th></tr>
+      <tr><td>Stores</td><td>A <code>do()</code>/<code>undo()</code> pair per action</td><td>A copy of the document before each action</td></tr>
+      <tr><td>Cost</td><td>Small, but every action needs a correct inverse</td><td>Zero per-feature work, but memory grows with document size</td></tr>
+      <tr><td>Used when</td><td>Large documents, collaboration (operations are what you send to other users)</td><td>Small documents and prototypes; large ones too, if copies share their unchanged parts</td></tr>
+    </table>
+    <p>Because our document is plain data (chapter 1), snapshots are almost free to write. The key idea is the <strong>transaction</strong>: a drag fires a hundred moves but should undo in one step. So a gesture records the document when it starts and pushes it onto the history when it ends, and only if something actually changed. A plain click doesn't create an empty undo step.</p>
+    <pre class="src"><span class="k">const</span> snapshot = () =&gt; JSON.<span class="f">stringify</span>(state.doc);
+
+<span class="k">function</span> <span class="f">commit</span>(before: <span class="k">string</span>) {
+  <span class="c">// Called once when a gesture ends: one user action = one undo step.</span>
+  <span class="k">if</span> (before === <span class="f">snapshot</span>()) <span class="k">return</span>;                        <span class="c">// a click that changed nothing: no step</span>
+  state.past.<span class="f">push</span>(before);
+  state.future = [];                                        <span class="c">// a new action invalidates "redo"</span>
+}</pre>
+    <pre class="src"><span class="k">function</span> <span class="f">undo</span>() {
+  <span class="k">if</span> (!state.past.length) <span class="k">return</span>;
+  state.future.<span class="f">push</span>(<span class="f">snapshot</span>());
+  state.doc = JSON.<span class="f">parse</span>(state.past.<span class="f">pop</span>()!); <span class="c">// `!`: not empty, we just checked</span>
+}</pre>
+    <p>View state (camera, selection, hover, preview) is deliberately <em>not</em> in the document, so panning doesn't create undo steps.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd> to undo, <kbd>Shift</kbd>+<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd> to redo, plus toolbar buttons. The status line shows the history depth.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="8" data-title="Selection and transforms">
+    <h2><span class="n">8</span>Selection and transforms</h2>
+    <p>Scale, rotate, skew or move the four control points of a Bézier curve, and you get exactly the curve you'd get by transforming every point on the original. (The math name for this is <em>affine invariance</em>.) So "transform a shape" just means "transform its nodes and handles". There's no curve math involved. (This doesn't hold for perspective, which is one reason editors don't offer a true perspective warp on plain Béziers.)</p>
+    <pre class="src"><span class="c">/** Build a vector from a formula that is the same for x and for y. */</span>
+<span class="k">const</span> perAxis = (fn: (axis: <span class="s">'x'</span> | <span class="s">'y'</span>) =&gt; <span class="k">number</span>): <span class="t">Vec</span> =&gt; <span class="f">V</span>(<span class="f">fn</span>(<span class="s">'x'</span>), <span class="f">fn</span>(<span class="s">'y'</span>));
+
+<span class="c">/** Stretch x and y by different amounts. */</span>
+<span class="k">const</span> scaleXY = (v: <span class="t">Vec</span>, factor: <span class="t">Vec</span>): <span class="t">Vec</span> =&gt; <span class="f">V</span>(v.x * factor.x, v.y * factor.y);
+
+<span class="k">const</span> sizeOf = (r: <span class="t">Rect</span>): <span class="t">Vec</span> =&gt; <span class="f">offset</span>(r.min, r.max);
+
+<span class="k">const</span> middleOf = (r: <span class="t">Rect</span>): <span class="t">Point</span> =&gt; <span class="f">between</span>(r.min, r.max, <span class="n">0.5</span>);
+
+<span class="k">function</span> <span class="f">scaleShape</span>(shape: <span class="t">Shape</span>, handle: <span class="t">ResizeHandle</span>, moved: <span class="t">Vec</span>, uniform: <span class="k">boolean</span>) {
+  <span class="c">// centerlineBox is measured at drag start. The geometry scales; the stroke width doesn't.</span>
+  <span class="k">const</span> { centerlineBox: box, dir } = handle;
+  <span class="k">const</span> size = <span class="f">perAxis</span>((axis) =&gt; <span class="t">Math</span>.<span class="f">max</span>(<span class="f">sizeOf</span>(box)[axis], <span class="n">1e-6</span>)); <span class="c">// 1e-6: tiny, just never 0 (we divide by it)</span>
+  <span class="k">const</span> anchor = <span class="f">add</span>(<span class="f">middleOf</span>(box), <span class="f">scaleXY</span>(dir, <span class="f">scale</span>(size, -<span class="n">0.5</span>))); <span class="c">// the opposite side stays put</span>
+  <span class="c">// How much to stretch along x and along y, so the dragged edge follows the pointer exactly.</span>
+  <span class="k">let</span> factor = <span class="f">perAxis</span>((axis) =&gt; <span class="n">1</span> + (dir[axis] * moved[axis]) / size[axis]);
+  <span class="k">if</span> (uniform) {                                            <span class="c">// Shift: use one factor for both axes</span>
+    <span class="k">let</span> u = <span class="t">Math</span>.<span class="f">abs</span>(factor.x) &gt; <span class="t">Math</span>.<span class="f">abs</span>(factor.y) ? factor.x : factor.y; <span class="c">// corner: whichever factor is bigger</span>
+    <span class="k">if</span> (dir.x === <span class="n">0</span>) u = factor.y;                          <span class="c">// top/bottom edge: only y was dragged</span>
+    <span class="k">if</span> (dir.y === <span class="n">0</span>) u = factor.x;                          <span class="c">// left/right edge: only x was dragged</span>
+    factor = <span class="f">V</span>(u, u);
+  }
+  <span class="k">const</span> notFlat = (f: <span class="k">number</span>) =&gt; (<span class="t">Math</span>.<span class="f">abs</span>(f) &lt; <span class="n">0.02</span> ? <span class="n">0.02</span> * (<span class="t">Math</span>.<span class="f">sign</span>(f) || <span class="n">1</span>) : f); <span class="c">// keep the scale away from 0 (flipping is allowed)</span>
+  factor = <span class="f">perAxis</span>((axis) =&gt; <span class="f">notFlat</span>(factor[axis]));
+  <span class="k">for</span> (<span class="k">const</span> n <span class="k">of</span> shape.nodes) {
+    n.at = <span class="f">add</span>(anchor, <span class="f">scaleXY</span>(<span class="f">offset</span>(anchor, n.at), factor));    <span class="c">// positions: scale their distance from the anchor</span>
+    n.in = <span class="f">scaleXY</span>(n.in, factor);                               <span class="c">// handles are offsets: just scale them</span>
+    n.out = <span class="f">scaleXY</span>(n.out, factor);
+  }
+}</pre>
+    <p>Two details. Handles are stored as offsets, so they get only the scale part, not the move. And the side opposite the dragged handle is the <em>anchor</em> that stays put. Stroke width is <em>not</em> scaled. That's a product decision (width is a property of the stroke, not geometry), and it's what lets the clip stretch the circle tall without the stroke getting thicker in the direction of the stretch.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> a bounding box with eight scale handles (hold <kbd>Shift</kbd> for uniform scaling). Drag the shape itself to move it.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="9" data-title="Stroke expansion">
+    <h2><span class="n">9</span>Stroke expansion: from skeleton to outline</h2>
+    <p>The grey body in the clip isn't an SVG stroke. SVG strokes have one width everywhere, and we'll want the width to vary. So we compute the outline ourselves, which is called <strong>stroke expansion</strong>. Walk along the centerline. At each sample, step out along the <em>normal</em> (chapter 2) by the width on each side. The left points form one loop around the shape (a <em>contour</em>) and the right points form another.</p>
+    <pre class="src"><span class="k">function</span> <span class="f">outline</span>(shape: <span class="t">Shape</span>) {
+  <span class="k">const</span> left: <span class="t">Point</span>[] = [], right: <span class="t">Point</span>[] = [];
+  <span class="k">const</span> nodes = <span class="f">on</span>(F.width) ? shape.nodes : <span class="f">averaged</span>(shape.nodes);
+  <span class="f">segments</span>(shape).<span class="f">forEach</span>((segment, i) =&gt; {
+    <span class="k">const</span> from = nodes[i].width, to = nodes[(i + <span class="n">1</span>) % nodes.length].width;
+    <span class="k">for</span> (<span class="k">let</span> k = <span class="n">0</span>; k &lt; SAMPLES_PER_CURVE; k++) {
+      <span class="k">const</span> t = k / SAMPLES_PER_CURVE, p = <span class="f">pointOnCurve</span>(segment, t), normal = <span class="f">normalAt</span>(segment, t), blend = <span class="f">ease</span>(t);
+      left.<span class="f">push</span>(<span class="f">add</span>(p, <span class="f">scale</span>(normal, <span class="f">mix</span>(from.left, to.left, blend))));      <span class="c">// widths blend from node to node</span>
+      right.<span class="f">push</span>(<span class="f">add</span>(p, <span class="f">scale</span>(normal, -<span class="f">mix</span>(from.right, to.right, blend))));  <span class="c">// the right side is the opposite way</span>
+    }
+  });
+  <span class="k">return</span> { left, right };
+}
+
+<span class="c">/** 0 → 0 and 1 → 1 like t itself, but starting and ending gently, so width changes have no sudden corners. */</span>
+<span class="k">const</span> ease = (t: <span class="k">number</span>) =&gt; t * t * (<span class="n">3</span> - <span class="n">2</span> * t);
+
+<span class="k">const</span> mix = (a: <span class="k">number</span>, b: <span class="k">number</span>, t: <span class="k">number</span>) =&gt; a + (b - a) * t; <span class="c">// between(), for plain numbers</span></pre>
+    <p>For a closed shape that gives an outer and an inner contour. Drawing the inner one backwards gives the two contours opposite <em>winding directions</em>. Under the default "nonzero" fill rule, a region wrapped by contours going opposite ways is a hole. That's how the inside of the "0" stays empty.</p>
+    <pre class="src"><span class="k">function</span> <span class="f">outlineD</span>(shape: <span class="t">Shape</span>) {
+  <span class="k">const</span> { left, right } = <span class="f">outline</span>(shape);
+  <span class="k">const</span> polygon = (pts: <span class="t">Point</span>[]) =&gt; <span class="s">'M'</span> + pts.<span class="f">map</span>(svgXY).<span class="f">join</span>(<span class="s">'L'</span>) + <span class="s">'Z'</span>; <span class="c">// L = straight line to</span>
+  <span class="k">return</span> <span class="f">polygon</span>(left) + <span class="f">polygon</span>(right.<span class="f">reverse</span>()); <span class="c">// inner contour reversed → opposite winding → a hole</span>
+}</pre>
+    <div class="ceiling"><strong>Simplification:</strong> the true offset of a Bézier curve is not itself a Bézier, so we approximate it with straight segments (24 per curve), which is fine on screen. Production tools fit new Béziers to the offset and clean up self-intersections, which appear on the inner side when the width exceeds the curve's radius. Raph Levien's writing on parallel curves covers this well.</div>
+    <label class="slider"><input type="checkbox" id="samples"> Show the samples and normals</label>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> the filled body and a <em>Width</em> slider that sets one uniform width on the selected shape. Fill testing now uses the outline, so clicking in the hole of the "0" no longer selects it.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="10" data-title="Variable width">
+    <h2><span class="n">10</span>Variable width: data on nodes, blended between</h2>
+    <p>The thick-and-thin contrast in the clip comes from one small change to the data: each node stores its own width (one per side), and the outline <em>blends</em> from one node's width to the next. The <code>outline()</code> function from chapter 9 already does this. Until now every node simply had the same value. The blend goes through <code>ease()</code> (shown in chapter 9), which makes the width change gradually near each node instead of abruptly.</p>
+    <p>The width handles show a common pattern: a handle that's <strong>constrained to a rail</strong>. The pointer can go anywhere, but only how far it reaches along the node's normal (the rail) matters:</p>
+    <pre class="src"><span class="k">function</span> <span class="f">setWidth</span>(node: <span class="t">PathNode</span>, rail: <span class="t">Vec</span>, side: <span class="t">Side</span>, p: <span class="t">Point</span>, oneSide: <span class="k">boolean</span>) {
+  <span class="c">// The pointer can be anywhere; only its distance along the rail counts (the right side counts the other way).</span>
+  <span class="k">const</span> w = <span class="t">Math</span>.<span class="f">max</span>(<span class="n">1</span>, <span class="f">along</span>(<span class="f">offset</span>(node.at, p), rail) * (side === <span class="s">'left'</span> ? <span class="n">1</span> : -<span class="n">1</span>));
+  <span class="k">const</span> other: <span class="t">Side</span> = side === <span class="s">'left'</span> ? <span class="s">'right'</span> : <span class="s">'left'</span>;
+  <span class="k">if</span> (!oneSide) node.width[other] = <span class="t">Math</span>.<span class="f">max</span>(<span class="n">1</span>, node.width[other] + (w - node.width[side])); <span class="c">// both sides by the same amount</span>
+  node.width[side] = w;
+}
+
+<span class="c">/** How far v reaches in the direction `dir` (negative if it points the other way).
+ *  Add up how much v and dir agree in x and in y, then divide by dir's length so only its direction counts. */</span>
+<span class="k">const</span> along = (v: <span class="t">Vec</span>, dir: <span class="t">Vec</span>) =&gt; (v.x * dir.x + v.y * dir.y) / (<span class="f">lengthOf</span>(dir) || <span class="n">1</span>); <span class="c">// no direction: 0</span></pre>
+    <pre class="src"><span class="c">/** Two movements, one after the other. */</span>
+<span class="k">const</span> addVec = (a: <span class="t">Vec</span>, b: <span class="t">Vec</span>): <span class="t">Vec</span> =&gt; <span class="f">V</span>(a.x + b.x, a.y + b.y);
+
+<span class="k">function</span> <span class="f">nodeNormal</span>(shape: <span class="t">Shape</span>, i: <span class="k">number</span>): <span class="t">Vec</span> {
+  <span class="c">// The average of the curve's normal just before and just after the node: the "rail" a width handle slides on.</span>
+  <span class="k">const</span> segs = <span class="f">segments</span>(shape), n = segs.length;
+  <span class="k">return</span> <span class="f">unit</span>(<span class="f">addVec</span>(<span class="f">normalAt</span>(segs[(i - <span class="n">1</span> + n) % n], <span class="n">1</span>), <span class="f">normalAt</span>(segs[i], <span class="n">0</span>))); <span class="c">// + n: before node 0 comes the last one, not -1</span>
+}</pre>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> white width handles on both sides of each node. Dragging one widens or narrows both sides together. Hold <kbd>Alt</kbd> to move only one side.</p>
+      <p>Try the clip's move: select the circle, drag the top and bottom width handles inward, then stretch it tall with the bounding box.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="11" data-title="Derived controls">
+    <h2><span class="n">11</span>Derived controls: curve tension</h2>
+    <p>Not every handle maps to a stored number. In the clip the circle gets "squarer" by dragging a point on the curve. Nothing called "squareness" is stored. The control is <strong>derived</strong>: computed from the data on the way out, and turned back into data on the way in.</p>
+    <p>Extend both handles of a segment until they meet at a corner <code>P</code>. A handle's <em>tension</em> is its length divided by the distance from its node to <code>P</code>: how far it reaches toward the corner. (If the extended handles don't meet in front of both nodes, there's no corner, and that segment gets no tension handle.) The two handles of a segment can differ, but on a symmetric curve like our circle they match, and the hover label shows the first one. A circle is 0.55 (the chapter 2 number again), a rounded square is about 0.8, and 1.0 has the handles reaching the corner.</p>
+    <pre class="src"><span class="k">function</span> <span class="f">tensionCorner</span>([p0, p1, p2, p3]: <span class="t">Segment</span>): <span class="t">Point</span> | <span class="k">null</span> {
+  <span class="c">// Extend both handles into lines and find where they cross.</span>
+  <span class="k">const</span> meet = <span class="f">linesMeet</span>(p0, <span class="f">offset</span>(p0, p1), p3, <span class="f">offset</span>(p3, p2));
+  <span class="c">// s and u say how far along each handle's direction the corner is, from its node (1 = at the handle's tip).</span>
+  <span class="c">// Only a corner in front of both handles (both positive) counts.</span>
+  <span class="k">return</span> meet &amp;&amp; meet.s &gt; <span class="n">0</span> &amp;&amp; meet.u &gt; <span class="n">0</span> ? meet.point : <span class="k">null</span>;
+}</pre>
+    <p>The handle sits on the curve at its midpoint (<code>t = ½</code>). Draw a line from <code>mid</code>, the point halfway between the two nodes, to that handle: call it the <em>rail</em>. Here's the useful fact, which you can check by working chapter 2's construction through at <code>t = ½</code>: double both handles and the curve's midpoint moves twice as far from <code>mid</code>, along the rail. Scale them by any factor <code>k</code> and it moves <code>k</code> times as far. So going back from pointer to data is simple. Measure how far the pointer has moved along the rail, in rail-lengths, and add 1 to get <code>k</code> (no movement means <code>k = 1</code>). Then scale both handles by <code>k</code>. Their ratio is kept, so a small drag always makes a small change.</p>
+    <pre class="src"><span class="k">function</span> <span class="f">tensionRail</span>(segment: <span class="t">Segment</span>) {
+  <span class="c">// Only called for segments that have a corner (handlesOf checks).</span>
+  <span class="k">const</span> [p0, p1, p2, p3] = segment, corner = <span class="f">tensionCorner</span>(segment)!; <span class="c">// `!`: "trust me, not null"</span>
+  <span class="k">const</span> mid = <span class="f">between</span>(p0, p3, <span class="n">0.5</span>);                       <span class="c">// halfway between the two nodes</span>
+  <span class="k">const</span> rail = <span class="f">offset</span>(mid, <span class="f">pointOnCurve</span>(segment, <span class="n">0.5</span>));   <span class="c">// from there to the curve's midpoint</span>
+  <span class="k">const</span> startTension = <span class="f">distance</span>(p0, p1) / <span class="f">distance</span>(p0, corner), endTension = <span class="f">distance</span>(p3, p2) / <span class="f">distance</span>(p3, corner);
+  <span class="k">const</span> most = <span class="t">Math</span>.<span class="f">max</span>(startTension, endTension), least = <span class="t">Math</span>.<span class="f">min</span>(startTension, endTension);
+  <span class="c">// Scaling both handles by k moves the curve's midpoint to mid + k·rail. minK/maxK keep both</span>
+  <span class="c">// tensions between 0.05 and 1.4, but always allow k = 1 (no change).</span>
+  <span class="k">return</span> { mid, rail,
+           kAtCorner: <span class="n">1</span> / most,   <span class="c">// only used to draw the dashed rail out to where tension reaches 1</span>
+           minK: <span class="t">Math</span>.<span class="f">min</span>(<span class="n">1</span>, <span class="n">0.05</span> / least), maxK: <span class="t">Math</span>.<span class="f">max</span>(<span class="n">1</span>, <span class="n">1.4</span> / most) };
+}</pre>
+    <pre class="src"><span class="k">function</span> <span class="f">setTension</span>(shape: <span class="t">Shape</span>, i: <span class="k">number</span>, moved: <span class="t">Vec</span>) {
+  <span class="k">const</span> { rail, minK, maxK } = <span class="f">tensionRail</span>(<span class="f">segments</span>(shape)[i]);
+  <span class="c">// k = 1 plus how many rail-lengths the pointer has moved along the rail</span>
+  <span class="k">const</span> k = <span class="f">clamp</span>(<span class="n">1</span> + <span class="f">along</span>(moved, rail) / <span class="f">lengthOf</span>(rail), minK, maxK);
+  <span class="k">const</span> a = shape.nodes[i], b = shape.nodes[(i + <span class="n">1</span>) % shape.nodes.length];
+  a.out = <span class="f">scale</span>(a.out, k);                                 <span class="c">// same directions, same ratio, new lengths</span>
+  b.in = <span class="f">scale</span>(b.in, k);
+}</pre>
+    <p>This is the general recipe for any "smart" handle (corner radius, star points, arc angle): a function from data to a handle position, and its inverse from a pointer position back to data. The document stays simple, and the controls can be as rich as you like.</p>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> a tension handle at the middle of each segment, sliding along a dashed rail. The rail ends where a handle would reach the corner. Hover the handle to read its tension.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="12" data-title="Preview and export">
+    <h2><span class="n">12</span>Preview and export</h2>
+    <p>Preview is a <strong>view flag</strong>, not a document change. It skips the editing layer, turns off hit testing (nothing you can't see can be grabbed), and fills the outline in black. Since it never touches the document, it never appears in undo history.</p>
+    <p>Export writes out the <em>derived</em> outline, because a font, plotter or other app needs the final contours, not our skeleton format. It calls the same <code>outlineD()</code> the renderer uses. With one source of truth, what you see on screen is exactly what you get in the file.</p>
+    <pre class="src"><span class="k">function</span> <span class="f">exportSVG</span>() {
+  <span class="k">const</span> shapes = state.doc.shapes;
+  <span class="k">const</span> box = <span class="f">grow</span>(<span class="f">bounds</span>(shapes.<span class="f">flatMap</span>((s) =&gt; { <span class="k">const</span> o = <span class="f">outline</span>(s); <span class="k">return</span> o.left.<span class="f">concat</span>(o.right); })), <span class="n">20</span>);
+  <span class="k">const</span> size = <span class="f">sizeOf</span>(box), viewBox = [box.min.x, box.min.y, size.x, size.y].<span class="f">map</span>(round2).<span class="f">join</span>(<span class="s">' '</span>);
+  <span class="k">const</span> paths = shapes.<span class="f">map</span>((s) =&gt; <span class="s">`  &lt;path d="${</span><span class="f">outlineD</span>(s)<span class="s">}"/&gt;`</span>).<span class="f">join</span>(<span class="s">'\n'</span>);
+  <span class="k">return</span> <span class="s">`&lt;svg xmlns="http://www.w3.org/2000/svg" viewBox="${</span>viewBox<span class="s">}"&gt;\n${</span>paths<span class="s">}\n&lt;/svg&gt;\n`</span>;
+}</pre>
+    <div class="unlock">
+      <p><span class="k">Unlocks:</span> <em>Preview</em> <kbd>P</kbd> and <em>Export SVG</em>.</p>
+      <button class="btn compare">Compare without this</button>
+    </div>
+  </section>
+
+  <section data-ch="13" data-title="The whole architecture">
+    <h2><span class="n">13</span>The whole architecture</h2>
+    <p>Here is everything on one page. Data moves one way: events become document changes, and document changes become pictures. View state sits to the side, used by hit testing and rendering but never saved.</p>
+    <figure>
+      <svg viewBox="0 0 640 330" role="img" aria-label="Architecture diagram: input events flow to hit testing, then to the active tool and gesture, which mutates the document. The document is snapshotted into history, expanded into derived geometry, and rendered to the screen. View state feeds hit testing and rendering.">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b616d"/></marker></defs>
+        <g font-family="system-ui, sans-serif" font-size="13" text-anchor="middle">
+          <g fill="#fff" stroke="#c9cdd4">
+            <rect x="20" y="20" width="170" height="54" rx="6"/><rect x="235" y="20" width="170" height="54" rx="6"/><rect x="450" y="20" width="170" height="54" rx="6"/>
+            <rect x="20" y="135" width="170" height="54" rx="6" stroke-dasharray="4 3"/><rect x="235" y="135" width="170" height="54" rx="6"/><rect x="450" y="135" width="170" height="54" rx="6" stroke="#3a6fd8" stroke-width="1.5"/>
+            <rect x="20" y="250" width="170" height="54" rx="6"/><rect x="235" y="250" width="170" height="54" rx="6"/><rect x="450" y="250" width="170" height="54" rx="6"/>
+          </g>
+          <g fill="#1d1f23">
+            <text x="105" y="44">Input events</text><text x="320" y="44">Hit testing</text><text x="535" y="44">Tool → gesture</text>
+            <text x="105" y="159">View state</text><text x="320" y="159">History</text><text x="535" y="159" font-weight="600" fill="#3a6fd8">Document (data)</text>
+            <text x="105" y="274">Screen</text><text x="320" y="274">Renderer</text><text x="535" y="274">Derived geometry</text>
+          </g>
+          <g fill="#6a707b" font-size="11">
+            <text x="105" y="61">pointer · keys · wheel</text><text x="320" y="61">ch. 4</text><text x="535" y="61">ch. 5, 6, 8, 10, 11</text>
+            <text x="105" y="176">camera · selection · hover</text><text x="320" y="176">snapshots · ch. 7</text><text x="535" y="176">shapes · nodes · ch. 1</text>
+            <text x="105" y="291">SVG</text><text x="320" y="291">world + screen layers · ch. 3</text><text x="535" y="291">outline, bounds · ch. 9</text>
+          </g>
+          <g stroke="#5b616d" stroke-width="1.3" fill="none" marker-end="url(#ar)">
+            <path d="M190 47H233"/><path d="M405 47H448"/><path d="M535 74V133"/><path d="M450 162H407"/><path d="M535 189V248"/><path d="M450 277H407"/><path d="M235 277H192"/>
+            <path d="M120 135L250 76" stroke-dasharray="3 3"/><path d="M120 189L250 248" stroke-dasharray="3 3"/>
+          </g>
+          <g fill="#6a707b" font-size="11"><text x="562" y="108" text-anchor="start">mutate</text><text x="428" y="154">push</text><text x="562" y="224" text-anchor="start">expand</text></g>
+        </g>
+      </svg>
+      <figcaption>Solid arrows: the per-event data flow. Dashed: view state read by hit testing and rendering.</figcaption>
+    </figure>
+    <h3>Patterns to remember</h3>
+    <table>
+      <tr><th>Pattern</th><th>Why</th></tr>
+      <tr><td>Document as plain data</td><td>Saving, undo, export, testing and collaboration all get easy</td></tr>
+      <tr><td>Render = f(state)</td><td>No "is the screen in sync?" bugs; redraw everything, it's cheap</td></tr>
+      <tr><td>World vs. screen space</td><td>Geometry is exact; chrome and tolerances stay a fixed size in pixels</td></tr>
+      <tr><td>Own hit testing, one handle list</td><td>Whatever is drawn can be grabbed, with sensible priorities</td></tr>
+      <tr><td>Tool → gesture, recompute from start</td><td>No drift, easy cancel, tools are pluggable</td></tr>
+      <tr><td>Transactions</td><td>One undo step per user intent, not per event</td></tr>
+      <tr><td>Derived geometry and derived controls</td><td>Store little, compute the rest; the export matches the screen</td></tr>
+    </table>
+    <h3>What real editors add next</h3>
+    <ul class="plain">
+      <li><strong>A scene graph:</strong> groups, layers and per-node transforms, so the document becomes a tree.</li>
+      <li><strong>Snapping and guides:</strong> another step between the pointer and the gesture.</li>
+      <li><strong>Boolean operations</strong> (union, subtract) and proper curve fitting for offsets.</li>
+      <li><strong>Performance:</strong> Canvas or WebGL rendering, caching derived geometry, and a spatial index (such as an R-tree) so hit testing doesn't check every shape.</li>
+      <li><strong>Collaboration:</strong> operations or CRDTs (data structures that merge several people's edits automatically) instead of snapshots, which is why the command pattern matters at scale.</li>
+    </ul>
+    <h3>Further reading</h3>
+    <ul class="plain">
+      <li><a href="https://pomax.github.io/bezierinfo/">A Primer on Bézier Curves</a> (Pomax): the reference for the curve math.</li>
+      <li><a href="https://raphlinus.github.io/curves/2022/09/09/parallel-beziers.html">Parallel curves of cubic Béziers</a> (Raph Levien): stroke offsetting done properly.</li>
+      <li><a href="https://github.com/tldraw/tldraw">tldraw</a> and <a href="https://github.com/excalidraw/excalidraw">Excalidraw</a>: open-source web editors built on these patterns.</li>
+      <li><a href="https://www.figma.com/blog/how-figmas-multiplayer-technology-works/">How Figma's multiplayer technology works</a>: where the document-as-data idea leads.</li>
+    </ul>
+    <p>Everything on this page is one HTML file with no runtime dependencies. It's built from one TypeScript file by a short script that type-checks it, compiles it into the page, and copies each declaration a chapter mentions into that chapter's code block. So the code you read is the code that runs, and it can't fall out of date.</p>
+  </section>
+
+  <button id="next" class="btn primary"></button>
+</article>
+
+<div id="stage">
+  <svg id="canvas" aria-label="Vector editor canvas">
+    <defs><pattern id="grid" patternUnits="userSpaceOnUse" width="50" height="50"><path id="gridPath" d="M50 0H0V50" fill="none" stroke="#e7e9ee"/></pattern></defs>
+    <rect id="gridRect" width="100%" height="100%" fill="url(#grid)"/>
+    <g id="content"></g>
+    <g id="overlay"></g>
+  </svg>
+  <div id="toolbar" role="toolbar" aria-label="Editor tools">
+    <button data-f="6" data-tool="edit">Edit <kbd>V</kbd></button>
+    <button data-f="6" data-tool="ellipse">Ellipse <kbd>E</kbd></button>
+    <button data-f="7" id="undoBtn">Undo</button>
+    <button data-f="7" id="redoBtn">Redo</button>
+    <label data-f="9">Width <input id="width" type="range" min="2" max="140" value="60"></label>
+    <button data-f="12" id="previewBtn">Preview <kbd>P</kbd></button>
+    <button data-f="12" id="exportBtn">Export SVG</button>
+    <button data-f="3" id="zoomOut" aria-label="Zoom out">−</button>
+    <button data-f="3" id="zoomIn" aria-label="Zoom in">+</button>
+    <button data-f="3" id="resetView">Reset view</button>
+  </div>
+  <div id="banner" hidden><span id="bannerText"></span><button class="btn" id="restore">Restore</button></div>
+  <div id="status"></div>
+  <details id="inspector" data-f="1"><summary>Document state (live)</summary><pre id="json"></pre></details>
+</div>
+</main>
+
+<script>
+'use strict';
+// The editor beside the guide. build.mjs type-checks this file, compiles it into index.html,
+// and copies the declarations each chapter names into that chapter's code blocks.
+// Chapter numbers double as feature flags: concept n is "on" once you have reached chapter n.
+const F = { model: 1, bezier: 2, viewport: 3, hit: 4, drag: 5, create: 6, undo: 7, transform: 8, stroke: 9, width: 10, tension: 11, preview: 12, map: 13 };
+const LAST = F.map;
+/** Make a Point or a Vec from its two numbers. */
+const V = (x, y) => ({ x, y });
+/** Start at p and move by v. */
+const add = (p, v) => V(p.x + v.x, p.y + v.y);
+/** Two movements, one after the other. */
+const addVec = (a, b) => V(a.x + b.x, a.y + b.y);
+/** The movement that takes you from `from` to `to`. */
+const offset = (from, to) => V(to.x - from.x, to.y - from.y);
+/** The same movement, k times as far. */
+const scale = (v, k) => V(v.x * k, v.y * k);
+/** Stretch x and y by different amounts. */
+const scaleXY = (v, factor) => V(v.x * factor.x, v.y * factor.y);
+const lengthOf = (v) => Math.hypot(v.x, v.y);
+const distance = (a, b) => lengthOf(offset(a, b));
+/** Same direction, length 1. */
+const unit = (v) => (lengthOf(v) > 1e-12 ? scale(v, 1 / lengthOf(v)) : V(0, 0)); // 1e-12: so tiny it counts as zero
+/** How far v reaches in the direction `dir` (negative if it points the other way).
+ *  Add up how much v and dir agree in x and in y, then divide by dir's length so only its direction counts. */
+const along = (v, dir) => (v.x * dir.x + v.y * dir.y) / (lengthOf(dir) || 1); // no direction: 0
+/** The point a fraction t of the way from a to b: t = 0 is a, t = 1 is b, t = 0.5 is halfway. */
+const between = (a, b, t) => add(a, scale(offset(a, b), t));
+/** Build a vector from a formula that is the same for x and for y. */
+const perAxis = (fn) => V(fn('x'), fn('y'));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v)); // keep v between lo and hi
+const round2 = (n) => +n.toFixed(2);
+const svgXY = (p) => `${round2(p.x)} ${round2(p.y)}`;
+const CIRCLE_HANDLE = 0.5523; // handle length, as a fraction of the radius, that makes 4 curves look like a circle
+let nextId = 1;
+function ellipse(center, radius, width = 30) {
+    const handle = scale(radius, CIRCLE_HANDLE);
+    // A smooth node: the incoming handle is the outgoing one reversed.
+    const node = (at, out) => ({ at, in: scale(out, -1), out, smooth: true, width: { left: width, right: width } });
+    return {
+        id: 's' + nextId++,
+        nodes: [
+            node(add(center, V(0, -radius.y)), V(handle.x, 0)), // top, heading right
+            node(add(center, V(radius.x, 0)), V(0, handle.y)), // right, heading down
+            node(add(center, V(0, radius.y)), V(-handle.x, 0)), // bottom, heading left
+            node(add(center, V(-radius.x, 0)), V(0, -handle.y)), // left, heading up
+        ],
+    };
+}
+function segments(shape) {
+    const nodes = shape.nodes;
+    return nodes.map((a, i) => {
+        const b = nodes[(i + 1) % nodes.length]; // % wraps around: after the last node comes the first
+        return [a.at, add(a.at, a.out), add(b.at, b.in), b.at];
+    });
+}
+function pathD(shape) {
+    // SVG path data: M = move to the first node, C = a curve (handle, handle, end), Z = close.
+    let d = `M${svgXY(shape.nodes[0].at)}`;
+    for (const [, h1, h2, end] of segments(shape)) { // [, …] skips the start point: we're already there
+        d += `C${svgXY(h1)} ${svgXY(h2)} ${svgXY(end)}`;
+    }
+    return d + 'Z';
+}
+const state = {
+    doc: { shapes: [ellipse(V(0, 0), V(150, 150))] }, // the document: the only thing that is saved/undone
+    past: [], future: [], // history (chapter 7)
+    cam: { center: V(0, 0), zoom: 1 }, // view state from here down: never saved, never undone
+    tool: 'edit',
+    selected: null,
+    hover: null,
+    preview: false, showSamples: false,
+    sliderT: 0.35, reading: 0,
+    level: clamp(+(localStorage.getItem('vg-level') ?? 0) || 0, 0, LAST),
+    override: null, // "compare without this" lowers the effective level
+};
+const on = (feature) => feature <= (state.override ?? state.level);
+const previewing = () => on(F.preview) && state.preview;
+const selectedShape = () => state.doc.shapes.find((s) => s.id === state.selected);
+// ── 2. Bézier curves ────────────────────────────────────────────────
+function construction([p0, p1, p2, p3], t) {
+    // Go the same fraction t along each line, three times over.
+    const a = between(p0, p1, t), b = between(p1, p2, t), c = between(p2, p3, t); // one point along each of the three lines between the four points
+    const d = between(a, b, t), e = between(b, c, t); // one point along each of the two lines joining those
+    return { a, b, c, d, e, point: between(d, e, t) }; // one point along the last line: that's on the curve
+}
+function pointOnCurve(segment, t) {
+    return construction(segment, t).point;
+}
+function directionAt(segment, t) {
+    // The last line of the construction, d → e, just touches the curve: it points the way the curve is heading.
+    const { d, e } = construction(segment, t);
+    const dir = offset(d, e);
+    return lengthOf(dir) > 1e-12 ? dir : offset(segment[0], segment[3]); // 1e-12 counts as zero: a zero-length handle, so use the straight line instead
+}
+/** The normal: straight out sideways from the curve, at 90° to the direction of travel. With y pointing down, this is the left side. */
+function normalAt(segment, t) {
+    const d = unit(directionAt(segment, t));
+    return V(d.y, -d.x); // turn a quarter turn
+}
+let viewSize = V(800, 600); // the canvas, in screen pixels
+const viewMiddle = () => scale(viewSize, 0.5); // the canvas's top-left is (0, 0), so half its size is its middle
+const camera = () => (on(F.viewport) ? state.cam : { center: V(0, 0), zoom: 1 });
+function toScreen(world) {
+    const cam = camera();
+    // How far from the camera's center, in world units → times zoom = in pixels → measured from the canvas middle.
+    return add(viewMiddle(), scale(offset(cam.center, world), cam.zoom));
+}
+function toWorld(screen) {
+    const cam = camera(); // the same steps, undone in reverse order
+    return add(cam.center, scale(offset(viewMiddle(), screen), 1 / cam.zoom));
+}
+function zoomAt(screen, factor) {
+    const before = toWorld(screen);
+    state.cam.zoom = clamp(state.cam.zoom * factor, 0.1, 20);
+    const after = toWorld(screen);
+    // Move the camera so the world point that was under the cursor is back under it.
+    state.cam.center = add(state.cam.center, offset(after, before));
+}
+// ── 9/10. stroke expansion ──────────────────────────────────────────
+const SAMPLES_PER_CURVE = 24;
+/** 0 → 0 and 1 → 1 like t itself, but starting and ending gently, so width changes have no sudden corners. */
+const ease = (t) => t * t * (3 - 2 * t);
+const mix = (a, b, t) => a + (b - a) * t; // between(), for plain numbers
+function outline(shape) {
+    const left = [], right = [];
+    const nodes = on(F.width) ? shape.nodes : averaged(shape.nodes);
+    segments(shape).forEach((segment, i) => {
+        const from = nodes[i].width, to = nodes[(i + 1) % nodes.length].width;
+        for (let k = 0; k < SAMPLES_PER_CURVE; k++) {
+            const t = k / SAMPLES_PER_CURVE, p = pointOnCurve(segment, t), normal = normalAt(segment, t), blend = ease(t);
+            left.push(add(p, scale(normal, mix(from.left, to.left, blend)))); // widths blend from node to node
+            right.push(add(p, scale(normal, -mix(from.right, to.right, blend)))); // the right side is the opposite way
+        }
+    });
+    return { left, right };
+}
+function averaged(nodes) {
+    // Guide-only: before chapter 10, every node draws with the shape's average width.
+    const avg = (side) => nodes.reduce((sum, n) => sum + n.width[side], 0) / nodes.length;
+    return nodes.map(() => ({ width: { left: avg('left'), right: avg('right') } }));
+}
+function outlineD(shape) {
+    const { left, right } = outline(shape);
+    const polygon = (pts) => 'M' + pts.map(svgXY).join('L') + 'Z'; // L = straight line to
+    return polygon(left) + polygon(right.reverse()); // inner contour reversed → opposite winding → a hole
+}
+const centerlinePoints = (shape) => segments(shape).flatMap((seg) => Array.from({ length: 16 }, (_, k) => pointOnCurve(seg, k / 16)));
+function shapePoints(shape) {
+    if (on(F.stroke)) {
+        const o = outline(shape);
+        return o.left.concat(o.right);
+    }
+    return centerlinePoints(shape);
+}
+function bounds(points) {
+    return { min: perAxis((axis) => Math.min(...points.map((p) => p[axis]))),
+        max: perAxis((axis) => Math.max(...points.map((p) => p[axis]))) };
+}
+const sizeOf = (r) => offset(r.min, r.max);
+const middleOf = (r) => between(r.min, r.max, 0.5);
+const grow = (r, by) => ({ min: add(r.min, V(-by, -by)), max: add(r.max, V(by, by)) });
+function nodeNormal(shape, i) {
+    // The average of the curve's normal just before and just after the node: the "rail" a width handle slides on.
+    const segs = segments(shape), n = segs.length;
+    return unit(addVec(normalAt(segs[(i - 1 + n) % n], 1), normalAt(segs[i], 0))); // + n: before node 0 comes the last one, not -1
+}
+// ponytail: at a sharp corner the averaged normal and the two segment normals disagree, so the outline
+// has a notch there. Real tools add miter/round joins; add them if corners matter.
+// ── 11. derived control: tension ────────────────────────────────────
+function linesMeet(p, pDir, q, qDir) {
+    // Solve p + s·pDir = q + u·qDir. `cross` is 0 when two directions are parallel (the lines never meet).
+    const cross = (a, b) => a.x * b.y - a.y * b.x;
+    const den = cross(pDir, qDir), w = offset(p, q);
+    if (Math.abs(den) < 1e-9)
+        return null;
+    const s = cross(w, qDir) / den, u = cross(w, pDir) / den;
+    return { s, u, point: add(p, scale(pDir, s)) };
+}
+function tensionCorner([p0, p1, p2, p3]) {
+    // Extend both handles into lines and find where they cross.
+    const meet = linesMeet(p0, offset(p0, p1), p3, offset(p3, p2));
+    // s and u say how far along each handle's direction the corner is, from its node (1 = at the handle's tip).
+    // Only a corner in front of both handles (both positive) counts.
+    return meet && meet.s > 0 && meet.u > 0 ? meet.point : null;
+}
+/** How far each handle reaches toward the corner: 0 = no handle, 1 = all the way. */
+const tensionOf = (seg) => { const c = tensionCorner(seg); return c ? distance(seg[0], seg[1]) / distance(seg[0], c) : 0; };
+function tensionRail(segment) {
+    // Only called for segments that have a corner (handlesOf checks).
+    const [p0, p1, p2, p3] = segment, corner = tensionCorner(segment); // `!`: "trust me, not null"
+    const mid = between(p0, p3, 0.5); // halfway between the two nodes
+    const rail = offset(mid, pointOnCurve(segment, 0.5)); // from there to the curve's midpoint
+    const startTension = distance(p0, p1) / distance(p0, corner), endTension = distance(p3, p2) / distance(p3, corner);
+    const most = Math.max(startTension, endTension), least = Math.min(startTension, endTension);
+    // Scaling both handles by k moves the curve's midpoint to mid + k·rail. minK/maxK keep both
+    // tensions between 0.05 and 1.4, but always allow k = 1 (no change).
+    return { mid, rail,
+        kAtCorner: 1 / most, // only used to draw the dashed rail out to where tension reaches 1
+        minK: Math.min(1, 0.05 / least), maxK: Math.max(1, 1.4 / most) };
+}
+function setTension(shape, i, moved) {
+    const { rail, minK, maxK } = tensionRail(segments(shape)[i]);
+    // k = 1 plus how many rail-lengths the pointer has moved along the rail
+    const k = clamp(1 + along(moved, rail) / lengthOf(rail), minK, maxK);
+    const a = shape.nodes[i], b = shape.nodes[(i + 1) % shape.nodes.length];
+    a.out = scale(a.out, k); // same directions, same ratio, new lengths
+    b.in = scale(b.in, k);
+}
+// ── 4. hit testing ──────────────────────────────────────────────────
+const GRAB_RADIUS = 8; // pixels, measured on SCREEN so grabbing is equally easy at any zoom
+const pathCtx = document.createElement('canvas').getContext('2d');
+function handlesOf(shape) {
+    // Everything grabbable on a selected shape, in priority order. The overlay draws exactly this list.
+    const hs = [];
+    shape.nodes.forEach((n, i) => hs.push({ kind: 'node', i, at: n.at }));
+    shape.nodes.forEach((n, i) => hs.push({ kind: 'out', i, at: add(n.at, n.out) }, { kind: 'in', i, at: add(n.at, n.in) }));
+    if (on(F.tension))
+        segments(shape).forEach((seg, i) => {
+            if (tensionCorner(seg))
+                hs.push({ kind: 'tension', i, at: pointOnCurve(seg, 0.5) });
+        });
+    if (on(F.width))
+        shape.nodes.forEach((n, i) => {
+            const rail = nodeNormal(shape, i);
+            hs.push({ kind: 'width', i, side: 'left', at: add(n.at, scale(rail, n.width.left)) }, { kind: 'width', i, side: 'right', at: add(n.at, scale(rail, -n.width.right)) });
+        });
+    if (on(F.transform)) {
+        const drawnBox = grow(bounds(shapePoints(shape)), 10 / camera().zoom); // drawn around the outline
+        const centerlineBox = bounds(centerlinePoints(shape)); // what scaling measures
+        const middle = middleOf(drawnBox), half = scale(sizeOf(drawnBox), 0.5);
+        for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]) {
+            const dir = V(dx, dy);
+            hs.push({ kind: 'resize', dir, drawnBox, centerlineBox, at: add(middle, scaleXY(dir, half)) });
+        }
+    }
+    return hs;
+}
+function hitTest(screen, radius = GRAB_RADIUS) {
+    const shape = selectedShape();
+    if (shape) { // handles of the selected shape first
+        let best = null, bestDist = radius;
+        for (const h of handlesOf(shape)) {
+            const d = distance(toScreen(h.at), screen);
+            if (d < bestDist) {
+                best = h;
+                bestDist = d;
+            } // strict "<": earlier entries win ties
+        }
+        if (best)
+            return { ...best, shape };
+    }
+    const p = toWorld(screen);
+    for (const s of [...state.doc.shapes].reverse()) { // topmost shape first
+        const near = nearestOnPath(s, p); // then each shape's path…
+        if (near.dist * camera().zoom < radius)
+            return { kind: 'curve', shape: s, ...near };
+        const d = on(F.stroke) ? outlineD(s) : pathD(s); // …then inside its fill
+        if (pathCtx.isPointInPath(new Path2D(d), p.x, p.y))
+            return { kind: 'body', shape: s };
+    }
+    return null;
+}
+function nearestOnPath(shape, p) {
+    let best = { dist: Infinity, seg: 0, t: 0, point: p };
+    segments(shape).forEach((seg, i) => {
+        let bestT = 0, bestD = Infinity;
+        for (let k = 0; k <= 32; k++) { // coarse: try 33 evenly spaced points
+            const d = distance(pointOnCurve(seg, k / 32), p);
+            if (d < bestD) {
+                bestD = d;
+                bestT = k / 32;
+            }
+        }
+        for (let step = 1 / 64; step > 1e-4; step /= 2) { // fine: try a little either side, halving the step
+            for (const t of [bestT - step, bestT + step]) {
+                if (t < 0 || t > 1)
+                    continue;
+                const d = distance(pointOnCurve(seg, t), p);
+                if (d < bestD) {
+                    bestD = d;
+                    bestT = t;
+                }
+            }
+        }
+        if (bestD < best.dist)
+            best = { dist: bestD, seg: i, t: bestT, point: pointOnCurve(seg, bestT) };
+    });
+    return best;
+}
+let gesture = null, spaceDown = false, overStage = false;
+const grabRadiusFor = (e) => (e instanceof PointerEvent && e.pointerType === 'touch' ? 20 : GRAB_RADIUS); // fingers are fat
+function startGesture(screen, e) {
+    // The active tool decides what a pointerdown means by returning a gesture (or nothing).
+    const pan = on(F.viewport) ? panGesture(screen) : null;
+    if (e.button === 1 || spaceDown || previewing())
+        return pan; // middle button or Space held: pan (in preview, dragging only pans)
+    if (on(F.create) && state.tool === 'ellipse')
+        return ellipseGesture(screen);
+    const canHit = on(F.hit) && !previewing(); // in preview nothing is grabbable
+    const hit = canHit ? hitTest(screen, grabRadiusFor(e)) : null;
+    if (!hit) { // empty canvas: deselect, then pan
+        if (canHit)
+            state.selected = null;
+        return pan;
+    }
+    state.selected = hit.shape.id;
+    if (!on(F.drag))
+        return null; // before chapter 5: clicking only selects
+    if (hit.kind === 'body' || hit.kind === 'curve') {
+        return on(F.transform) ? editGesture({ kind: 'move', shape: hit.shape }, screen) : null;
+    }
+    return editGesture(hit, screen);
+}
+function editGesture(target, screen) {
+    const shape = target.shape;
+    const start = structuredClone(shape.nodes); // the state at drag start
+    const from = toWorld(screen);
+    const before = snapshot(); // for the undo transaction (chapter 7)
+    return {
+        target,
+        move(now, e) {
+            shape.nodes = structuredClone(start); // always recompute from the start state…
+            applyDrag(target, offset(from, toWorld(now)), e); // …plus the TOTAL pointer movement
+        },
+        up() { commit(before); },
+        cancel() { shape.nodes = start; }, // put the copy back
+    };
+}
+function applyDrag(target, moved, e) {
+    // Checking `kind` tells TypeScript which variant `target` is, so each case can only use fields that exist.
+    const s = target.shape;
+    // A handle goes where it started plus the movement, not to the pointer itself: you rarely grab its exact center.
+    switch (target.kind) {
+        case 'node': {
+            const n = s.nodes[target.i];
+            n.at = add(n.at, moved);
+            break;
+        }
+        case 'move':
+            for (const n of s.nodes)
+                n.at = add(n.at, moved);
+            break;
+        case 'in':
+        case 'out':
+            moveHandle(s.nodes[target.i], target.kind, add(target.at, moved), e.altKey);
+            break;
+        case 'resize':
+            scaleShape(s, target, moved, e.shiftKey);
+            break;
+        case 'tension':
+            setTension(s, target.i, moved);
+            break;
+        case 'width':
+            setWidth(s.nodes[target.i], nodeNormal(s, target.i), target.side, add(target.at, moved), e.altKey);
+            break;
+        default: target; // a new kind of handle won't compile until it's handled here
+    }
+}
+function moveHandle(node, which, p, breakSmooth) {
+    const other = which === 'out' ? 'in' : 'out';
+    node[which] = offset(node.at, p); // handles are stored as offsets from their node
+    if (breakSmooth)
+        node.smooth = false;
+    if (node.smooth && lengthOf(node[which]) > 1e-12) { // (a handle dragged onto its node has no direction to mirror)
+        // keep the opposite handle pointing exactly the other way (no kink), but keep its own length
+        node[other] = scale(unit(node[which]), -lengthOf(node[other]));
+    }
+}
+function setWidth(node, rail, side, p, oneSide) {
+    // The pointer can be anywhere; only its distance along the rail counts (the right side counts the other way).
+    const w = Math.max(1, along(offset(node.at, p), rail) * (side === 'left' ? 1 : -1));
+    const other = side === 'left' ? 'right' : 'left';
+    if (!oneSide)
+        node.width[other] = Math.max(1, node.width[other] + (w - node.width[side])); // both sides by the same amount
+    node.width[side] = w;
+}
+function ellipseGesture(screen) {
+    const from = toWorld(screen), before = snapshot(), selectedBefore = state.selected;
+    let shape = null, flat = false;
+    const cancel = () => {
+        if (shape)
+            state.doc.shapes = state.doc.shapes.filter((s) => s !== shape);
+        state.selected = selectedBefore;
+    };
+    return {
+        move(now, e) {
+            let drag = offset(from, toWorld(now));
+            if (e.shiftKey) { // Shift: a circle
+                const m = Math.max(Math.abs(drag.x), Math.abs(drag.y));
+                drag = perAxis((axis) => (Math.sign(drag[axis]) || 1) * m); // sign of 0 is 0: treat it as +
+            }
+            const size = perAxis((axis) => Math.abs(drag[axis]));
+            flat = Math.min(size.x, size.y) * camera().zoom < 2; // under 2 pixels tall or wide: a line, not an ellipse
+            const [center, radius] = e.altKey // Alt: drag out from the center
+                ? [from, size]
+                : [add(from, scale(drag, 0.5)), scale(size, 0.5)];
+            if (!shape) {
+                if (distance(now, toScreen(from)) < 4)
+                    return; // ignore tiny accidental drags
+                shape = ellipse(center, radius);
+                state.doc.shapes.push(shape);
+                state.selected = shape.id;
+            }
+            shape.nodes = ellipse(center, radius).nodes;
+        },
+        up() {
+            if (!shape)
+                return;
+            if (flat)
+                return cancel(); // don't keep a shape with no height (or width)
+            commit(before);
+            state.tool = 'edit'; // like most editors: back to editing
+        },
+        cancel,
+    };
+}
+function panGesture(screen) {
+    const start = state.cam.center, zoom = state.cam.zoom;
+    return {
+        cursor: 'grabbing',
+        move(now) {
+            // drag the world right → the camera looks further left
+            state.cam.center = add(start, scale(offset(screen, now), -1 / zoom));
+        },
+    };
+}
+function scaleShape(shape, handle, moved, uniform) {
+    // centerlineBox is measured at drag start. The geometry scales; the stroke width doesn't.
+    const { centerlineBox: box, dir } = handle;
+    const size = perAxis((axis) => Math.max(sizeOf(box)[axis], 1e-6)); // 1e-6: tiny, just never 0 (we divide by it)
+    const anchor = add(middleOf(box), scaleXY(dir, scale(size, -0.5))); // the opposite side stays put
+    // How much to stretch along x and along y, so the dragged edge follows the pointer exactly.
+    let factor = perAxis((axis) => 1 + (dir[axis] * moved[axis]) / size[axis]);
+    if (uniform) { // Shift: use one factor for both axes
+        let u = Math.abs(factor.x) > Math.abs(factor.y) ? factor.x : factor.y; // corner: whichever factor is bigger
+        if (dir.x === 0)
+            u = factor.y; // top/bottom edge: only y was dragged
+        if (dir.y === 0)
+            u = factor.x; // left/right edge: only x was dragged
+        factor = V(u, u);
+    }
+    const notFlat = (f) => (Math.abs(f) < 0.02 ? 0.02 * (Math.sign(f) || 1) : f); // keep the scale away from 0 (flipping is allowed)
+    factor = perAxis((axis) => notFlat(factor[axis]));
+    for (const n of shape.nodes) {
+        n.at = add(anchor, scaleXY(offset(anchor, n.at), factor)); // positions: scale their distance from the anchor
+        n.in = scaleXY(n.in, factor); // handles are offsets: just scale them
+        n.out = scaleXY(n.out, factor);
+    }
+}
+// ── 7. history ──────────────────────────────────────────────────────
+const snapshot = () => JSON.stringify(state.doc);
+function commit(before) {
+    // Called once when a gesture ends: one user action = one undo step.
+    if (before === snapshot())
+        return; // a click that changed nothing: no step
+    state.past.push(before);
+    state.future = []; // a new action invalidates "redo"
+}
+function undo() {
+    if (!state.past.length)
+        return;
+    state.future.push(snapshot());
+    state.doc = JSON.parse(state.past.pop()); // `!`: not empty, we just checked
+}
+function redo() {
+    if (!state.future.length)
+        return;
+    state.past.push(snapshot());
+    state.doc = JSON.parse(state.future.pop());
+}
+// ── 12. export ──────────────────────────────────────────────────────
+function exportSVG() {
+    const shapes = state.doc.shapes;
+    const box = grow(bounds(shapes.flatMap((s) => { const o = outline(s); return o.left.concat(o.right); })), 20);
+    const size = sizeOf(box), viewBox = [box.min.x, box.min.y, size.x, size.y].map(round2).join(' ');
+    const paths = shapes.map((s) => `  <path d="${outlineD(s)}"/>`).join('\n');
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">\n${paths}\n</svg>\n`;
+}
+// ── rendering: render = f(state) ────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+const svg = $('canvas'), content = $('content'), overlay = $('overlay');
+const widthInput = $('width'), sliderT = $('dcT');
+const C = { blue: '#3a6fd8', green: '#24b062', body: '#cdcfd3', line: '#8a8f98' };
+let queued = false;
+const render = () => { if (!queued) {
+    queued = true;
+    requestAnimationFrame(draw);
+} };
+const handleKey = (h) => [h.kind, 'i' in h ? h.i : '', 'side' in h ? h.side : '', 'dir' in h ? svgXY(h.dir) : ''].join();
+const sameHandle = (a, b) => !!b && handleKey(a) === handleKey(b);
+// Lesson-specific overlays follow the chapter you're reading, not how far you've unlocked.
+const showConstruction = () => on(F.bezier) && (state.reading === F.bezier || document.activeElement === sliderT);
+const showProbe = () => (state.reading >= F.hit && state.reading < F.stroke) || state.showSamples;
+function draw() {
+    queued = false;
+    // Undo, delete and "start over" replace or remove shapes, and preview hides every handle:
+    // drop a hover that points at something gone or invisible.
+    if (state.hover && (previewing() || !state.doc.shapes.includes(state.hover.shape)))
+        state.hover = null;
+    const cam = camera(), shift = add(viewMiddle(), scale(cam.center, -cam.zoom));
+    const m = `matrix(${cam.zoom} 0 0 ${cam.zoom} ${shift.x} ${shift.y})`;
+    content.setAttribute('transform', m); // content layer: world space, one transform
+    $('grid').setAttribute('patternTransform', m);
+    $('gridPath').setAttribute('stroke-width', String(1 / cam.zoom));
+    $('gridRect').style.display = on(F.viewport) && !previewing() ? '' : 'none';
+    const preview = previewing();
+    const sel = on(F.hit) ? state.selected : null;
+    const hovered = gesture?.target ?? state.hover;
+    content.innerHTML = !on(F.model) ? '' : state.doc.shapes.map((s) => {
+        if (preview)
+            return `<path d="${outlineD(s)}" fill="#141414"/>`;
+        const active = s.id === sel || hovered?.shape === s && (hovered.kind === 'curve' || hovered.kind === 'body');
+        const body = on(F.stroke) ? `<path d="${outlineD(s)}" fill="${C.body}"/>` : '';
+        return body + `<path d="${pathD(s)}" fill="none" stroke="${active ? C.blue : C.line}"
+      stroke-width="${hovered?.shape === s && hovered.kind === 'curve' ? 2 : 1}" vector-effect="non-scaling-stroke"/>`;
+    }).join('');
+    overlay.innerHTML = preview ? '' : overlaySVG(hovered); // chrome layer: screen space
+    if (state.level >= F.viewport)
+        drawCameraMap(); // chapter 3 is visible
+    svg.style.cursor = cursorFor(hovered);
+    drawUI();
+}
+const circle = (p, r, attrs) => `<circle cx="${round2(p.x)}" cy="${round2(p.y)}" r="${r}" ${attrs}/>`;
+const line = (a, b, attrs) => `<line x1="${round2(a.x)}" y1="${round2(a.y)}" x2="${round2(b.x)}" y2="${round2(b.y)}" ${attrs}/>`;
+const square = (p, r, attrs) => `<rect x="${round2(p.x - r)}" y="${round2(p.y - r)}" width="${2 * r}" height="${2 * r}" ${attrs}/>`;
+const label = (p, text) => `<text x="${round2(p.x)}" y="${round2(p.y)}" paint-order="stroke" stroke="#fbfbfc" stroke-width="3">${text}</text>`;
+const polyline = (pts, attrs) => `<polyline points="${pts.map(svgXY).join(' ')}" fill="none" ${attrs}/>`;
+function drawCameraMap() {
+    // Chapter 3's live map. Its viewBox is in world units, so world points go in unchanged. It zooms itself out
+    // to fit the canvas's view, the shapes and the world origin, so nothing important falls off the edge.
+    const map = $('camMapSvg');
+    const cam = camera(), seen = scale(viewSize, 1 / cam.zoom), corner = add(cam.center, scale(seen, -0.5));
+    const fit = grow(bounds([V(0, 0), corner, add(corner, seen), ...state.doc.shapes.flatMap(centerlinePoints)]), 60);
+    const size = sizeOf(fit), aspect = 1.5, w = Math.max(size.x, size.y * aspect), h = w / aspect;
+    const min = add(middleOf(fit), V(-w / 2, -h / 2));
+    map.setAttribute('viewBox', [min.x, min.y, w, h].map(round2).join(' '));
+    const unit = w / (map.clientWidth || 600); // world units per screen pixel on the map
+    const px = 'vector-effect="non-scaling-stroke"', font = `font-family="system-ui, sans-serif" font-size="${round2(13 * unit)}"`;
+    const label = (p, text, color) => `<text x="${round2(p.x)}" y="${round2(p.y)}" ${font} fill="${color}">${text}</text>`;
+    const out = [`<rect x="${round2(min.x)}" y="${round2(min.y)}" width="${round2(w)}" height="${round2(h)}" fill="url(#mapGrid)"/>`,
+        `<path d="M${round2(min.x)} 0H${round2(min.x + w)}M0 ${round2(min.y)}V${round2(min.y + h)}" stroke="#c9cdd4" ${px}/>`,
+        label(V(6 * unit, -6 * unit), 'world (0, 0)', '#6a707b')];
+    out.push(...state.doc.shapes.map((s) => `<path d="${pathD(s)}" fill="none" stroke="${C.line}" stroke-width="1.5" ${px}/>`));
+    out.push(`<rect x="${round2(corner.x)}" y="${round2(corner.y)}" width="${round2(seen.x)}" height="${round2(seen.y)}" fill="${C.blue}" fill-opacity=".06" stroke="${C.blue}" stroke-width="1.5" stroke-dasharray="6 4" ${px}/>`, circle(cam.center, round2(4 * unit), `fill="${C.blue}"`), label(add(cam.center, V(7 * unit, 16 * unit)), 'cam.center', C.blue), label(add(corner, V(6 * unit, 16 * unit)), 'what the canvas shows', C.blue));
+    let text = `Zoom ${round2(cam.zoom)}×: the ${Math.round(viewSize.x)} × ${Math.round(viewSize.y)} pixel canvas shows ` +
+        `${Math.round(seen.x)} × ${Math.round(seen.y)} world units around (${Math.round(cam.center.x)}, ${Math.round(cam.center.y)}).`;
+    if (pointerScreen) {
+        const p = toWorld(pointerScreen);
+        out.push(circle(p, round2(5 * unit), `fill="${C.green}" stroke="#fff" stroke-width="2" ${px}`));
+        text += ` Pointer: screen (${Math.round(pointerScreen.x)}, ${Math.round(pointerScreen.y)}) → world (${Math.round(p.x)}, ${Math.round(p.y)}).`;
+    }
+    else
+        text += ' Move the pointer over the canvas to see its position in both systems.';
+    $('camMap').innerHTML = out.join('');
+    $('camMapText').textContent = text;
+}
+function overlaySVG(hovered) {
+    if (!on(F.model))
+        return `<text class="empty" x="${viewSize.x / 2}" y="${viewSize.y / 2}">No document yet, so there is nothing to render.</text>`;
+    if (!on(F.bezier))
+        return '';
+    const out = [];
+    if (showConstruction() && state.doc.shapes[0])
+        out.push(constructionSVG(state.doc.shapes[0]));
+    if (on(F.stroke) && state.showSamples)
+        for (const s of state.doc.shapes) {
+            const { left, right } = outline(s);
+            left.forEach((p, k) => out.push(line(toScreen(p), toScreen(right[k]), `stroke="${C.blue}" stroke-opacity=".35"`)));
+        }
+    const shapes = on(F.hit) ? [selectedShape()].filter((s) => !!s) : state.doc.shapes;
+    for (const s of shapes)
+        out.push(chromeSVG(s, hovered));
+    if (on(F.hit) && hovered?.kind === 'curve' && showProbe())
+        out.push(probeSVG(hovered));
+    return out.join('');
+}
+function chromeSVG(shape, hovered) {
+    const out = [], hs = handlesOf(shape), S = toScreen;
+    const segs = segments(shape);
+    const box = hs.find((h) => h.kind === 'resize')?.drawnBox;
+    if (box) {
+        const a = S(box.min), size = offset(a, S(box.max));
+        out.push(`<rect x="${round2(a.x)}" y="${round2(a.y)}" width="${round2(size.x)}" height="${round2(size.y)}" fill="none" stroke="#b9bec7" stroke-dasharray="3 3"/>`);
+    }
+    for (const h of hs) { // decorations under the dots
+        if (h.kind === 'width' && h.side === 'left') {
+            const n = shape.nodes[h.i], right = add(n.at, scale(nodeNormal(shape, h.i), -n.width.right));
+            out.push(line(S(h.at), S(right), 'stroke="#9aa1ad" stroke-opacity=".5"'));
+        }
+        if (h.kind === 'tension') {
+            const r = tensionRail(segs[h.i]);
+            out.push(line(S(h.at), S(add(r.mid, scale(r.rail, r.kAtCorner))), 'stroke="#9aa1ad" stroke-dasharray="2 3"'));
+        }
+        if (h.kind === 'out' || h.kind === 'in')
+            out.push(line(S(shape.nodes[h.i].at), S(h.at), `stroke="${C.blue}" stroke-opacity=".7"`));
+    }
+    for (const h of [...hs].reverse()) { // reversed so high-priority handles are on top
+        const p = S(h.at), hot = sameHandle(h, hovered), g = hot ? 2 : 0;
+        const ring = hot ? `stroke="${C.blue}" stroke-width="2"` : '';
+        if (h.kind === 'node') {
+            const corner = !shape.nodes[h.i].smooth;
+            out.push(corner
+                ? `<rect x="${round2(p.x - 4 - g)}" y="${round2(p.y - 4 - g)}" width="${8 + 2 * g}" height="${8 + 2 * g}" transform="rotate(45 ${round2(p.x)} ${round2(p.y)})" fill="${C.green}" ${ring || 'stroke="#fff" stroke-width="1.5"'}/>`
+                : circle(p, 4.5 + g, `fill="${C.green}" ${ring || 'stroke="#fff" stroke-width="1.5"'}`));
+        }
+        else if (h.kind === 'in' || h.kind === 'out')
+            out.push(circle(p, 3.5 + g, `fill="${C.blue}" ${ring}`));
+        else if (h.kind === 'width')
+            out.push(circle(p, 4 + g, `fill="#fff" ${ring || 'stroke="#80868f"'}`));
+        else if (h.kind === 'tension')
+            out.push(circle(p, 3.5 + g, `fill="#fff" ${ring || 'stroke="#80868f"'}`));
+        else if (h.kind === 'resize')
+            out.push(square(p, 3.5 + g, `fill="#fff" ${ring || 'stroke="#80868f"'}`));
+        if (hot && h.kind === 'tension')
+            out.push(label(add(p, V(10, -8)), `tension ${tensionOf(segs[h.i]).toFixed(2)}`));
+        if (hot && h.kind === 'width') {
+            const n = shape.nodes[h.i];
+            out.push(label(add(p, V(10, -8)), `width ${round2(n.width.left)} | ${round2(n.width.right)}`));
+        }
+    }
+    return out.join('');
+}
+function probeSVG(hit) {
+    const seg = segments(hit.shape)[hit.seg], p = toScreen(hit.point);
+    const dir = unit(directionAt(seg, hit.t)), normal = normalAt(seg, hit.t);
+    return line(add(p, scale(dir, -34)), add(p, scale(dir, 34)), 'stroke="#80868f"') +
+        line(p, add(p, scale(normal, 40)), `stroke="${C.green}" stroke-width="2"`) +
+        circle(add(p, scale(normal, 40)), 2.5, `fill="${C.green}"`) +
+        circle(p, 4, `fill="#fff" stroke="${C.blue}" stroke-width="2"`) +
+        label(add(p, V(10, 16)), `segment ${hit.seg} · t = ${hit.t.toFixed(2)}`);
+}
+function constructionSVG(shape) {
+    // Chapter 2's picture: the lines `construction` walks along, on the first segment.
+    const seg = segments(shape)[0], t = state.sliderT, S = toScreen;
+    const { a, b, c, d, e, point } = construction(seg, t);
+    const colors = ['#9aa1ad', '#7fa3ea', '#3a6fd8'];
+    const traced = Array.from({ length: 41 }, (_, k) => S(pointOnCurve(seg, (k / 40) * t)));
+    const out = [polyline(traced, 'stroke="#e0662f" stroke-width="3" stroke-opacity=".6"')];
+    [seg, [a, b, c], [d, e]].forEach((pts, level) => {
+        out.push(polyline(pts.map(S), `stroke="${colors[level]}" ${level === 0 ? 'stroke-dasharray="4 3"' : ''}`));
+        if (level > 0)
+            pts.forEach((p) => out.push(circle(S(p), 3, `fill="${colors[level]}"`)));
+    });
+    out.push(circle(S(point), 5, 'fill="#e0662f" stroke="#fff" stroke-width="1.5"'), label(add(S(point), V(9, -9)), `t = ${t.toFixed(2)}`));
+    seg.forEach((p, k) => out.push(label(add(S(p), V(8, 16)), `P${k}`)));
+    return out.join('');
+}
+function cursorFor(h) {
+    if (gesture?.cursor)
+        return gesture.cursor;
+    if ((spaceDown || previewing()) && on(F.viewport))
+        return 'grab'; // in preview a drag only pans
+    if (on(F.create) && state.tool === 'ellipse')
+        return 'crosshair';
+    if (!h)
+        return 'default';
+    if (h.kind === 'resize')
+        return h.dir.x && h.dir.y ? (h.dir.x * h.dir.y > 0 ? 'nwse-resize' : 'nesw-resize') : h.dir.x ? 'ew-resize' : 'ns-resize';
+    if (h.kind === 'body' || h.kind === 'curve' || h.kind === 'move')
+        return on(F.transform) ? 'move' : 'pointer';
+    return on(F.drag) ? 'grab' : 'pointer';
+}
+function describe(h) {
+    if (!h)
+        return 'nothing';
+    switch (h.kind) {
+        case 'node': return `node ${h.i}`;
+        case 'in':
+        case 'out': return `${h.kind}-handle of node ${h.i}`;
+        case 'width': return `width handle, node ${h.i}, ${h.side} side`;
+        case 'tension': return `tension handle, segment ${h.i}`;
+        case 'resize': return 'scale handle';
+        case 'curve': return `curve, segment ${h.seg}, t=${h.t.toFixed(2)}`;
+        case 'body': return 'shape fill';
+        case 'move': return 'shape';
+    }
+}
+const roundJSON = (_key, v) => (typeof v === 'number' ? round2(v) : v);
+function drawUI() {
+    for (const el of document.querySelectorAll('[data-f]'))
+        el.hidden = !on(+el.dataset.f);
+    for (const b of document.querySelectorAll('[data-tool]'))
+        b.setAttribute('aria-pressed', String(state.tool === b.dataset.tool));
+    $('previewBtn').setAttribute('aria-pressed', String(state.preview));
+    $('undoBtn').disabled = !state.past.length;
+    $('redoBtn').disabled = !state.future.length;
+    const s = selectedShape();
+    widthInput.disabled = !s;
+    $('exportBtn').disabled = !state.doc.shapes.length;
+    if (s && !widthBefore) { // don't fight the thumb mid-drag; resync after (e.g. undo)
+        const avg = s.nodes.reduce((sum, n) => sum + n.width.left + n.width.right, 0) / s.nodes.length;
+        widthInput.max = String(Math.max(+widthInput.max, Math.ceil(avg))); // width handles can go past the slider's usual range
+        widthInput.value = String(avg);
+    }
+    const bits = [];
+    if (on(F.create))
+        bits.push(`tool: ${state.tool}`);
+    if (on(F.viewport))
+        bits.push(`zoom ${Math.round(camera().zoom * 100)}%`);
+    if (on(F.hit))
+        bits.push(`under pointer: ${describe(gesture?.target ?? state.hover)}`);
+    if (on(F.undo))
+        bits.push(`history ${state.past.length} back / ${state.future.length} forward`);
+    $('status').textContent = bits.join('  ·  ');
+    $('status').hidden = !bits.length;
+    if ($('inspector').open) {
+        $('json').textContent = JSON.stringify({
+            document: state.doc,
+            view: { camera: state.cam, tool: state.tool, selected: state.selected, preview: state.preview },
+        }, roundJSON, 1);
+    }
+}
+// ── input wiring ────────────────────────────────────────────────────
+const screenPt = (e) => { const r = svg.getBoundingClientRect(); return V(e.clientX - r.left, e.clientY - r.top); };
+const refreshHover = (e) => {
+    state.hover = on(F.hit) && !previewing() ? hitTest(screenPt(e), grabRadiusFor(e)) : null;
+};
+let pointerScreen = null; // last pointer position over the canvas (for chapter 3's map)
+let gesturePointer = null; // one gesture at a time, owned by one pointer
+const editing = () => gesture || widthBefore; // an open transaction: no undo/preview/delete until it ends
+svg.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 || editing())
+        return; // one edit at a time: no second finger, no slider drag
+    document.activeElement?.blur();
+    if (e.pointerType !== 'mouse')
+        refreshHover(e); // touch has no hover: a tap shows it
+    gesture = startGesture(screenPt(e), e);
+    if (gesture) {
+        gesturePointer = e.pointerId;
+        svg.setPointerCapture(e.pointerId); // keep receiving moves outside the canvas
+        e.preventDefault();
+    }
+    render();
+});
+svg.addEventListener('pointermove', (e) => {
+    pointerScreen = screenPt(e);
+    if (gesture) {
+        if (e.pointerId === gesturePointer)
+            gesture.move(screenPt(e), e);
+    }
+    else if (e.pointerType === 'mouse')
+        refreshHover(e);
+    render();
+});
+const endGesture = (e) => {
+    if (!gesture || e.pointerId !== gesturePointer)
+        return;
+    if (e.type === 'pointercancel')
+        gesture.cancel?.();
+    else
+        gesture.up?.();
+    gesture = null;
+    refreshHover(e); // the geometry may have moved under the pointer
+    render();
+};
+svg.addEventListener('pointerup', endGesture);
+svg.addEventListener('pointercancel', endGesture);
+svg.addEventListener('pointerleave', (e) => { pointerScreen = null; if (!gesture && e.pointerType === 'mouse')
+    state.hover = null; render(); });
+$('stage').addEventListener('pointerenter', () => { overStage = true; });
+$('stage').addEventListener('pointerleave', () => { overStage = false; });
+svg.addEventListener('wheel', (e) => {
+    if (!on(F.viewport))
+        return; // before chapter 3 the page just scrolls
+    e.preventDefault();
+    if (gesture)
+        return; // a drag measures from where the camera was: don't move it mid-drag
+    if (e.ctrlKey || e.metaKey)
+        zoomAt(screenPt(e), Math.exp(-clamp(e.deltaY, -30, 30) * 0.01)); // pinch arrives as ctrl+wheel
+    else
+        state.cam.center = add(state.cam.center, scale(V(e.deltaX, e.deltaY), 1 / state.cam.zoom));
+    refreshHover(e); // the world moved under a still pointer
+    render();
+}, { passive: false });
+addEventListener('keydown', (e) => {
+    // Sliders and checkboxes keep shortcuts working (they don't take letters); text fields would not.
+    if (e.target.closest?.('textarea, select, input:not([type=range]):not([type=checkbox])') || editing())
+        return;
+    const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
+    if (mod && k === 'z' && on(F.undo)) {
+        e.shiftKey ? redo() : undo();
+    }
+    else if (mod && k === 'y' && on(F.undo))
+        redo();
+    else if (mod || e.altKey)
+        return;
+    else if (k === 'v' && on(F.create))
+        state.tool = 'edit';
+    else if (k === 'e' && on(F.create))
+        state.tool = 'ellipse';
+    else if (k === 'p' && on(F.preview))
+        state.preview = !state.preview;
+    else if ((k === 'backspace' || k === 'delete') && on(F.create) && !previewing() && selectedShape()) {
+        const before = snapshot();
+        state.doc.shapes = state.doc.shapes.filter((s) => s.id !== state.selected);
+        state.selected = null;
+        commit(before);
+    }
+    else if (k === ' ' && overStage && on(F.viewport))
+        spaceDown = true;
+    else
+        return;
+    e.preventDefault();
+    render();
+});
+addEventListener('keyup', (e) => { if (e.key === ' ') {
+    spaceDown = false;
+    render();
+} });
+addEventListener('blur', () => { spaceDown = false; });
+for (const b of document.querySelectorAll('[data-tool]'))
+    b.onclick = () => { state.tool = b.dataset.tool; render(); };
+$('undoBtn').onclick = () => { if (!editing())
+    undo(); render(); };
+$('redoBtn').onclick = () => { if (!editing())
+    redo(); render(); };
+$('zoomIn').onclick = () => { if (!gesture)
+    zoomAt(viewMiddle(), 1.25); render(); };
+$('zoomOut').onclick = () => { if (!gesture)
+    zoomAt(viewMiddle(), 0.8); render(); };
+$('previewBtn').onclick = () => { if (!editing())
+    state.preview = !state.preview; render(); };
+$('resetView').onclick = () => { if (!gesture)
+    state.cam = { center: V(0, 0), zoom: 1 }; render(); };
+$('exportBtn').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([exportSVG()], { type: 'image/svg+xml' }));
+    a.download = 'outline.svg';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+let widthBefore = null; // the slider is one transaction per drag too
+widthInput.addEventListener('input', () => {
+    if (gesture)
+        return render(); // a canvas drag owns the document right now
+    widthBefore ??= snapshot();
+    const half = +widthInput.value / 2;
+    for (const n of selectedShape()?.nodes ?? [])
+        n.width = { left: half, right: half };
+    render();
+});
+// End the slider transaction on release too: 'change' doesn't fire if the thumb ends where it started.
+const endWidth = () => { if (!widthBefore)
+    return; commit(widthBefore); widthBefore = null; render(); };
+widthInput.addEventListener('change', endWidth);
+widthInput.addEventListener('blur', endWidth);
+addEventListener('pointerup', endWidth, true);
+addEventListener('pointercancel', endWidth, true);
+$('inspector').addEventListener('toggle', render);
+for (const ev of ['focus', 'blur'])
+    sliderT.addEventListener(ev, render);
+sliderT.addEventListener('input', () => { state.sliderT = +sliderT.value; $('dcTout').value = state.sliderT.toFixed(2); render(); });
+$('samples').addEventListener('change', (e) => { state.showSamples = e.target.checked; render(); });
+new ResizeObserver(() => { viewSize = V(svg.clientWidth, svg.clientHeight); render(); }).observe(svg);
+// ── the guide: progressive disclosure ───────────────────────────────
+const sections = [...document.querySelectorAll('section[data-ch]')];
+const toc = $('toc');
+toc.innerHTML = sections.map((s) => `<li><button data-go="${s.dataset.ch}"><span class="n">${s.dataset.ch}</span>${s.dataset.title}</button></li>`).join('');
+toc.onclick = (e) => { const b = e.target.closest('button[data-go]'); if (b)
+    sections[+b.dataset.go].scrollIntoView({ behavior: 'smooth' }); };
+// Which chapter is being read: the last section crossing a band 60–70% down the viewport.
+const visible = new Set();
+const readingObserver = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+        const ch = +en.target.dataset.ch;
+        if (en.isIntersecting)
+            visible.add(ch);
+        else
+            visible.delete(ch);
+    }
+    if (!visible.size)
+        return;
+    state.reading = Math.max(...visible);
+    toc.querySelectorAll('li').forEach((li, i) => li.classList.toggle('current', i === state.reading));
+    render();
+}, { rootMargin: '-60% 0px -30% 0px' });
+sections.forEach((s) => readingObserver.observe(s));
+function setLevel(level, scroll) {
+    state.level = clamp(level, 0, LAST);
+    state.override = null;
+    localStorage.setItem('vg-level', String(state.level));
+    if (on(F.hit) && !selectedShape() && state.doc.shapes[0])
+        state.selected = state.doc.shapes[0].id;
+    syncGuide();
+    render();
+    if (scroll)
+        sections[state.level].scrollIntoView({ behavior: 'smooth' });
+}
+function syncGuide() {
+    sections.forEach((s) => { s.hidden = +s.dataset.ch > state.level; });
+    toc.querySelectorAll('li').forEach((li, i) => { li.querySelector('button').disabled = i > state.level; });
+    $('progress').textContent = `Chapter ${state.level} of ${LAST}`;
+    const next = $('next');
+    next.hidden = state.level >= LAST;
+    if (!next.hidden)
+        next.textContent = `${state.level === 0 ? 'Start' : 'Next'}: ${sections[state.level + 1].dataset.title} →`;
+    sections.forEach((s) => {
+        const btn = s.querySelector('.compare');
+        if (!btn)
+            return;
+        const pressed = state.override === +s.dataset.ch - 1;
+        btn.setAttribute('aria-pressed', String(pressed));
+        btn.textContent = pressed ? 'Turn it back on' : 'Compare without this';
+    });
+    $('banner').hidden = state.override === null;
+    if (state.override !== null)
+        $('bannerText').textContent = `Showing the editor without “${sections[state.override + 1].dataset.title}” and later chapters.`;
+}
+$('next').onclick = () => editing() || setLevel(state.level + 1, true);
+$('unlockAll').onclick = () => editing() || setLevel(LAST, false);
+$('restart').onclick = () => {
+    if (editing())
+        return; // not in the middle of a drag
+    state.doc = { shapes: [ellipse(V(0, 0), V(150, 150))] };
+    Object.assign(state, { past: [], future: [], cam: { center: V(0, 0), zoom: 1 }, tool: 'edit', selected: null, preview: false });
+    setLevel(0, false);
+    scrollTo({ top: 0, behavior: 'smooth' });
+};
+$('restore').onclick = () => { if (editing())
+    return; state.override = null; syncGuide(); render(); };
+for (const s of sections) {
+    const btn = s.querySelector('.compare');
+    if (btn)
+        btn.onclick = () => {
+            if (editing())
+                return; // not in the middle of a drag
+            const n = +s.dataset.ch - 1;
+            state.override = state.override === n ? null : n;
+            state.hover = null;
+            syncGuide();
+            render();
+        };
+}
+setLevel(state.level, false);
+</script>
+</body>
+</html>

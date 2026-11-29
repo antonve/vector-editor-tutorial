@@ -1,0 +1,15 @@
+{
+  "name": "vector-editor-tutorial",
+  "private": true,
+  "type": "module",
+  "description": "An interactive guide to how a vector editor works, with a live editor that gains one feature per chapter.",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "python3 -m http.server 8417 --bind 127.0.0.1",
+    "test": "node e2e/walkthrough.mjs && node e2e/regressions.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}
