@@ -5,6 +5,9 @@
 // Chapter numbers double as feature flags: concept n is "on" once you have reached chapter n.
 const F = { model: 1, bezier: 2, viewport: 3, hit: 4, drag: 5, create: 6, undo: 7, transform: 8, stroke: 9, width: 10, tension: 11, preview: 12, map: 13 } as const;
 const LAST = F.map;
+// Where the furthest unlocked chapter is remembered. Named for this guide: GitHub Pages serves all of a user's
+// sites from one origin, so they share one localStorage.
+const LEVEL_KEY = 'vector-editor-tutorial:level';
 
 // ── geometry vocabulary ─────────────────────────────────────────────
 /** A place on the canvas. */
@@ -106,7 +109,7 @@ const state = {
   hover: null as Hit | null,
   preview: false, showSamples: false,
   sliderT: 0.35, reading: 0,
-  level: clamp(+(localStorage.getItem('vg-level') ?? 0) || 0, 0, LAST),
+  level: clamp(+(localStorage.getItem(LEVEL_KEY) ?? 0) || 0, 0, LAST),
   override: null as number | null,                            // "compare without this" lowers the effective level
 };
 const on = (feature: number) => feature <= (state.override ?? state.level);
@@ -888,7 +891,7 @@ sections.forEach((s) => readingObserver.observe(s));
 function setLevel(level: number, scroll: boolean) {
   state.level = clamp(level, 0, LAST);
   state.override = null;
-  localStorage.setItem('vg-level', String(state.level));
+  localStorage.setItem(LEVEL_KEY, String(state.level));
   if (on(F.hit) && !selectedShape() && state.doc.shapes[0]) state.selected = state.doc.shapes[0].id;
   syncGuide();
   render();
@@ -935,4 +938,6 @@ for (const s of sections) {
   };
 }
 
+history.scrollRestoration = 'manual';                    // we decide where the page opens, not the browser
 setLevel(state.level, false);
+if (state.level > 0) sections[state.level].scrollIntoView({ behavior: 'instant' }); // reopen at the latest unlocked chapter

@@ -16,7 +16,7 @@ const ev = (fn, arg) => page.evaluate(fn, arg);
 const tick = () => page.waitForTimeout(80);
 
 await page.goto(url);
-await ev(() => { localStorage.setItem('vg-level', '13'); });
+await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); });
 await page.reload(); await tick();
 const handle = (kind, i, side, dir) => ev(([kind, i, side, dir]) => {
   const h = handlesOf(selectedShape()).find((h) => h.kind === kind && (i == null || h.i === i) && (!side || h.side === side) && (!dir || (h.dir.x === dir[0] && h.dir.y === dir[1])));
@@ -132,7 +132,7 @@ await page.screenshot({ path: `${out}/council-revisit-ch2.png` });
 
 
 // ---- round 2 ----
-await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 // R2-1: tension can't jump when a handle is out of the clamp range (both)
 for (const [label, factor] of [['long handle (tension>1.4)', 250 / (0.5523 * 150)], ['3px handle', 3 / (0.5523 * 150)]]) {
   await ev((fct) => { const s = selectedShape(); s.nodes[0].out = scale(s.nodes[0].out, fct); render(); }, factor); await tick();
@@ -142,7 +142,7 @@ for (const [label, factor] of [['long handle (tension>1.4)', 250 / (0.5523 * 150
   const m1 = await ev(() => pointOnCurve(segments(selectedShape())[0], 0.5));
   const moved = Math.hypot(m1.x - m0.x, m1.y - m0.y);
   check(`tension: no jump with ${label}`, moved < 1.5, `moved ${moved.toFixed(2)}px`);
-  await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+  await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 }
 // R2-3: preview blocks ellipse creation and delete (both)
 await page.keyboard.press('e'); await page.keyboard.press('p'); await tick();
@@ -169,7 +169,7 @@ await page.keyboard.press('ArrowRight'); await tick();          // user nudges t
 check('dcT focused: construction visible', (await ev(() => state.reading)) !== 2 && (await page.locator('#overlay polyline').count()) >= 3, `reading=${await ev(() => state.reading)}`);
 
 // ---- round 3 ----
-await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 // R3 Opus: slider dragged out and back to its start value must not lock the canvas
 const box = await page.locator('#width').boundingBox();
 const thumbX = await ev(() => { const el = document.getElementById('width'); return (el.value - el.min) / (el.max - el.min); });
@@ -204,7 +204,7 @@ await ev(() => document.getElementById('dcT').blur()); await tick();
 check('construction hides on blur', shownFocused >= 3 && (await page.locator('#overlay polyline').count()) === 0);
 
 // ---- round 4 ----
-await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 // R4 both: Ctrl+Z works right after releasing the Width slider
 const wb = await page.locator('#width').boundingBox();
 const wf = await ev(() => { const el = document.getElementById('width'); return (el.value - el.min) / (el.max - el.min); });
@@ -222,7 +222,7 @@ await page.touchscreen.tap(cp.x, cp.y); await tick();
 check('touch tap shows probe', (await ev(() => state.reading)) === 4 && (await ev(() => state.hover?.kind)) === 'curve' && (await page.locator('#overlay text', { hasText: 't = ' }).count()) === 1, `reading=${await ev(() => state.reading)}`);
 
 // ---- round 5 ----
-await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 // R5 Sol: slider thumb resyncs after Ctrl+Z even while focused
 const b5 = await page.locator('#width').boundingBox();
 const f5 = await ev(() => { const el = document.getElementById('width'); return (el.value - el.min) / (el.max - el.min); });
@@ -247,7 +247,7 @@ await page.keyboard.press('Control+z'); await tick();
 check('undo clears hover', (await ev(() => state.hover)) === null && (await page.locator('#overlay text', { hasText: 't = ' }).count()) === 0);
 
 // ---- round 6 ----
-await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 await ev(() => { const r = document.querySelector('section[data-ch="4"] pre').getBoundingClientRect(); window.scrollBy(0, r.top - innerHeight * 0.65); });
 await page.waitForTimeout(300);
 // R6 Sol: after a mouse drag of the shape, the probe lands on the moved curve
@@ -261,7 +261,7 @@ check('delete clears hover', (await ev(() => state.hover)) === null && (await pa
 await page.keyboard.press('Control+z'); await tick();
 // R6 Sol: no horizontal overflow on a phone with every chapter unlocked
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
-await phone.goto(url); await phone.evaluate(() => localStorage.setItem('vg-level', '13')); await phone.reload(); await phone.waitForTimeout(300);
+await phone.goto(url); await phone.evaluate(() => localStorage.setItem('vector-editor-tutorial:level', '13')); await phone.reload(); await phone.waitForTimeout(300);
 const sw = await phone.evaluate(() => document.documentElement.scrollWidth);
 check('phone: no horizontal overflow', sw <= 390, `scrollWidth=${sw}`);
 await phone.evaluate(() => document.querySelector('section[data-ch="9"]').scrollIntoView());
@@ -270,7 +270,7 @@ await phone.screenshot({ path: `${out}/council-phone-ch9.png` });
 
 // ---- round 7 ----
 // R7 both: wheel pan refreshes the hover under a still pointer
-await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 await ev(() => { const r = document.querySelector('section[data-ch="4"] pre').getBoundingClientRect(); window.scrollBy(0, r.top - innerHeight * 0.65); });
 await page.waitForTimeout(300);
 const c7 = await ev(() => { const r = svg.getBoundingClientRect(), s = toScreen(V(150 * Math.cos(Math.PI / 6), 150 * Math.sin(Math.PI / 6))); return { x: s.x + r.left, y: s.y + r.top }; });
@@ -280,7 +280,7 @@ await page.mouse.wheel(0, 120); await tick();
 check('wheel pan refreshes hover', k7a === 'curve' && (await ev(() => state.hover?.kind)) !== 'curve', `${k7a} → ${await ev(() => state.hover?.kind)}`);
 // R7 Sol: compare banner fits a phone and Restore stays visible
 const ph = await browser.newPage({ viewport: { width: 390, height: 844 } });
-await ph.goto(url); await ph.evaluate(() => localStorage.setItem('vg-level', '13')); await ph.reload(); await ph.waitForTimeout(300);
+await ph.goto(url); await ph.evaluate(() => localStorage.setItem('vector-editor-tutorial:level', '13')); await ph.reload(); await ph.waitForTimeout(300);
 await ph.locator('section[data-ch="8"] .compare').click(); await ph.waitForTimeout(300);
 const bb = await ph.locator('#banner').boundingBox(), rb = await ph.locator('#restore').boundingBox();
 check('phone: banner and Restore inside viewport', bb.x >= 0 && bb.x + bb.width <= 390 && rb.x + rb.width <= 390 && rb.y + rb.height <= 0.56 * 844, JSON.stringify({ bb, rb }));
@@ -288,7 +288,7 @@ await ph.screenshot({ path: `${out}/council-phone-banner.png` });
 
 // ---- round 8 ----
 // R8 Sol: pressing P while hovering a handle clears the hover
-await page.click('#restart'); await ev(() => { localStorage.setItem('vg-level', '13'); }); await page.reload(); await tick();
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
 const hn = await handle('node', 1); await page.mouse.move(hn.x, hn.y); await tick();
 const k8 = await ev(() => state.hover?.kind);
 await page.keyboard.press('p'); await tick();
@@ -296,7 +296,7 @@ check('preview clears hover', k8 === 'node' && (await ev(() => state.hover)) ===
 await page.keyboard.press('p'); await tick();
 // R8 both: on a phone, Restore stays tappable over an open inspector
 const ph8 = await browser.newPage({ viewport: { width: 390, height: 844 } });
-await ph8.goto(url); await ph8.evaluate(() => localStorage.setItem('vg-level', '13')); await ph8.reload(); await ph8.waitForTimeout(300);
+await ph8.goto(url); await ph8.evaluate(() => localStorage.setItem('vector-editor-tutorial:level', '13')); await ph8.reload(); await ph8.waitForTimeout(300);
 await ph8.click('#inspector summary'); await ph8.waitForTimeout(100);
 await ph8.locator('section[data-ch="8"] .compare').click(); await ph8.waitForTimeout(300);
 const r8 = await ph8.locator('#restore').boundingBox();
@@ -347,6 +347,13 @@ await page.mouse.move(1300, 700); await page.keyboard.press('e');
 await drag(e17, { x: e17.x + 210, y: e17.y });
 check('flat ellipse drag is discarded', (await ev(() => state.doc.shapes.length)) === shapes17 && (await ev(() => state.past.length)) === past17, `shapes ${shapes17} → ${await ev(() => state.doc.shapes.length)}`);
 await page.keyboard.press('v');
+
+// ---- progress is remembered: a reload reopens at the furthest unlocked chapter ----
+await page.click('#restart'); await tick();
+for (let i = 0; i < 5; i++) { await page.click('#next'); await page.waitForTimeout(120); }
+await page.reload(); await page.waitForTimeout(400);
+const reopened = await ev(() => ({ level: state.level, stored: localStorage.getItem('vector-editor-tutorial:level'), top: Math.round(document.querySelector('section[data-ch="5"]').getBoundingClientRect().top) }));
+check('reload keeps progress and opens the latest chapter', reopened.level === 5 && reopened.stored === '5' && Math.abs(reopened.top - 12) <= 4, JSON.stringify(reopened));
 
 check('no console errors', errors.length === 0, errors.join(' | '));
 fs.writeFileSync(`${out}/council-result.txt`, log.join('\n') + '\n');
