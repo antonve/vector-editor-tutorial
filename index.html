@@ -1719,6 +1719,7 @@ const readingObserver = new IntersectionObserver((entries) => {
     if (!visible.size)
         return;
     state.reading = Math.max(...visible);
+    showChapterInURL(state.reading);
     toc.querySelectorAll('li').forEach((li, i) => li.classList.toggle('current', i === state.reading));
     render();
 }, { rootMargin: '-60% 0px -30% 0px' });
@@ -1779,10 +1780,25 @@ for (const s of sections) {
             render();
         };
 }
+// The chapter being read lives in the address bar (?chapter=5), so any chapter can be linked to.
+// replaceState changes the URL without adding a Back-button step for every scroll.
+function showChapterInURL(chapter) {
+    const url = new URL(location.href);
+    if (chapter > 0)
+        url.searchParams.set('chapter', String(chapter));
+    else
+        url.searchParams.delete('chapter');
+    if (url.href !== location.href)
+        history.replaceState(null, '', url);
+}
+// Open at a linked chapter (unlocking up to it), or else at the furthest one unlocked before.
+const linked = new URLSearchParams(location.search).get('chapter');
+const openAt = linked === null ? state.level : clamp(Math.round(+linked) || 0, 0, LAST);
 history.scrollRestoration = 'manual'; // we decide where the page opens, not the browser
-setLevel(state.level, false);
-if (state.level > 0)
-    sections[state.level].scrollIntoView({ behavior: 'instant' }); // reopen at the latest unlocked chapter
+setLevel(Math.max(state.level, openAt), false);
+if (openAt > 0)
+    sections[openAt].scrollIntoView({ behavior: 'instant' });
+showChapterInURL(openAt); // tidy the URL now (e.g. ?chapter=abc or 0)
 </script>
 </body>
 </html>

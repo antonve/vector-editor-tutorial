@@ -355,6 +355,18 @@ await page.reload(); await page.waitForTimeout(400);
 const reopened = await ev(() => ({ level: state.level, stored: localStorage.getItem('vector-editor-tutorial:level'), top: Math.round(document.querySelector('section[data-ch="5"]').getBoundingClientRect().top) }));
 check('reload keeps progress and opens the latest chapter', reopened.level === 5 && reopened.stored === '5' && Math.abs(reopened.top - 12) <= 4, JSON.stringify(reopened));
 
+// ---- ?chapter=N links: open there (unlocking up to it), and the URL follows the chapter being read ----
+const lp = await ctx.newPage();
+await lp.goto(url); await lp.evaluate(() => localStorage.clear());
+await lp.goto(new URL('?chapter=6', url).href); await lp.waitForTimeout(400);
+const l1 = await lp.evaluate(() => ({ level: state.level, top: Math.round(document.querySelector('section[data-ch="6"]').getBoundingClientRect().top), search: location.search }));
+await lp.evaluate(() => document.querySelector('section[data-ch="2"]').scrollIntoView({ behavior: 'instant' })); await lp.waitForTimeout(400);
+const l2 = await lp.evaluate(() => location.search);
+await lp.goto(new URL('?chapter=abc', url).href); await lp.waitForTimeout(300);
+const l3 = await lp.evaluate(() => location.search);
+check('?chapter link opens and unlocks that chapter; URL tracks reading', l1.level === 6 && Math.abs(l1.top - 12) <= 4 && l1.search === '?chapter=6' && l2 === '?chapter=2' && l3 === '', JSON.stringify({ l1, l2, l3 }));
+await lp.close();
+
 check('no console errors', errors.length === 0, errors.join(' | '));
 fs.writeFileSync(`${out}/council-result.txt`, log.join('\n') + '\n');
 console.log(log.join('\n'));
