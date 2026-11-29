@@ -79,6 +79,7 @@ ul.plain li { margin-bottom: 4px; }
 #toolbar button[aria-pressed="true"] kbd { background: #33363c; color: #ddd; border-color: #555; }
 #toolbar kbd { font-size: 11px; padding: 0 4px; }
 #toolbar label { cursor: default; }
+@media (max-width: 900px) { #toolbar { gap: 4px; top: 8px; left: 8px; right: 8px; } #toolbar button, #toolbar label { padding: 4px 7px; font-size: 12px; } #toolbar kbd { display: none; } #width { width: 80px; } }
 #status { position: absolute; left: 12px; bottom: 12px; font: 12px var(--mono); color: var(--muted); background: rgba(251,251,252,.9); padding: 3px 6px; border-radius: 4px; pointer-events: none; max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #inspector { position: absolute; right: 12px; bottom: 12px; max-width: min(380px, 60%); font: 12px var(--sans); background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 #inspector summary { padding: 6px 10px; cursor: pointer; }
@@ -436,6 +437,7 @@ svg text.empty { font: 15px var(--serif); fill: #8a8f98; text-anchor: middle; }
     <button data-f="3" id="zoomOut" aria-label="Zoom out">−</button>
     <button data-f="3" id="zoomIn" aria-label="Zoom in">+</button>
     <button data-f="3" id="resetView">Reset view</button>
+    <button data-f="1" id="resetDoc" title="Back to the starting circle (keeps your chapter progress)">Reset drawing</button>
   </div>
   <div id="banner" hidden><span id="bannerText"></span><button class="btn" id="restore">Restore</button></div>
   <div id="status"></div>

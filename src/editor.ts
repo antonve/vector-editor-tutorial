@@ -100,8 +100,9 @@ function pathD(shape: Shape) {
 }
 
 type Tool = 'edit' | 'ellipse';
+const startingDoc = (): Doc => ({ shapes: [ellipse(V(0, 0), V(150, 150))] }); // the circle every visit starts with
 const state = {
-  doc: { shapes: [ellipse(V(0, 0), V(150, 150))] } as Doc,  // the document: the only thing that is saved/undone
+  doc: startingDoc(),                                         // the document: the only thing that is saved/undone
   past: [] as string[], future: [] as string[],               // history (chapter 7)
   cam: { center: V(0, 0), zoom: 1 } as Camera,                // view state from here down: never saved, never undone
   tool: 'edit' as Tool,
@@ -921,10 +922,20 @@ $('next').onclick = () => editing() || setLevel(state.level + 1, true);
 $('unlockAll').onclick = () => editing() || setLevel(LAST, false);
 $('restart').onclick = () => {
   if (editing()) return;                                    // not in the middle of a drag
-  state.doc = { shapes: [ellipse(V(0, 0), V(150, 150))] };
+  state.doc = startingDoc();
   Object.assign(state, { past: [], future: [], cam: { center: V(0, 0), zoom: 1 }, tool: 'edit', selected: null, preview: false });
   setLevel(0, false);
   scrollTo({ top: 0, behavior: 'smooth' });
+};
+$('resetDoc').onclick = () => {
+  // Back to the starting circle, keeping chapter progress. One undo step, in case it was a misclick.
+  if (editing()) return;
+  const before = snapshot();
+  state.doc = startingDoc();
+  commit(before);
+  Object.assign(state, { cam: { center: V(0, 0), zoom: 1 }, tool: 'edit', preview: false, hover: null });
+  state.selected = on(F.hit) ? state.doc.shapes[0].id : null;
+  render();
 };
 $('restore').onclick = () => { if (editing()) return; state.override = null; syncGuide(); render(); };
 for (const s of sections) {

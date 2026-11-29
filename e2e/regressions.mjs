@@ -367,6 +367,18 @@ const l3 = await lp.evaluate(() => location.search);
 check('?chapter link opens and unlocks that chapter; URL tracks reading', l1.level === 6 && Math.abs(l1.top - 12) <= 4 && l1.search === '?chapter=6' && l2 === '?chapter=2' && l3 === '', JSON.stringify({ l1, l2, l3 }));
 await lp.close();
 
+// ---- Reset drawing: back to the starting circle, progress kept, one undo step ----
+await page.click('#restart'); await ev(() => { localStorage.setItem('vector-editor-tutorial:level', '13'); }); await page.reload(); await tick();
+const start = await ev(() => JSON.stringify(state.doc.shapes.map((s) => s.nodes)));
+const rn = await handle('node', 1); await drag(rn, { x: rn.x + 60, y: rn.y });
+await page.keyboard.press('e'); await drag({ x: 1250, y: 650 }, { x: 1330, y: 720 });
+const edited = await ev(() => JSON.stringify(state.doc.shapes.map((s) => s.nodes)));
+await ev(() => zoomAt(V(300, 300), 2)); await page.click('#resetDoc'); await tick();
+const r = await ev(() => ({ doc: JSON.stringify(state.doc.shapes.map((s) => s.nodes)), level: state.level, zoom: state.cam.zoom, selected: state.selected === state.doc.shapes[0].id }));
+await page.keyboard.press('Control+z'); await tick();
+const undone = await ev(() => JSON.stringify(state.doc.shapes.map((s) => s.nodes)));
+check('Reset drawing restores the circle, keeps progress, undoable', edited !== start && r.doc === start && r.level === 13 && r.zoom === 1 && r.selected && undone === edited, JSON.stringify({ level: r.level, zoom: r.zoom, selected: r.selected, undoOk: undone === edited }));
+
 check('no console errors', errors.length === 0, errors.join(' | '));
 fs.writeFileSync(`${out}/council-result.txt`, log.join('\n') + '\n');
 console.log(log.join('\n'));
